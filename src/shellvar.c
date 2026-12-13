@@ -16,6 +16,7 @@ typedef struct shell_var {
         char * value; /* NULL means set but valueless (e.g. export x) */
         bool exported;
         bool readonly;
+        bool nameref;
         bool is_array;
         bool is_assoc;
         VAR_ELEM_T * elems;
@@ -78,6 +79,7 @@ static SHELL_VAR_T * create_in(SHELL_VAR_T ** list, const char * name) {
         var->value      = NULL;
         var->exported   = false;
         var->readonly   = false;
+        var->nameref    = false;
         var->is_array   = false;
         var->is_assoc   = false;
         var->elems      = NULL;
@@ -85,6 +87,27 @@ static SHELL_VAR_T * create_in(SHELL_VAR_T ** list, const char * name) {
         var->elem_cap   = 0;
         var->next       = *list;
         *list           = var;
+        return var;
+}
+
+static SHELL_VAR_T * resolve(SHELL_VAR_T * var) {
+        int depth = 0;
+        while (var != NULL && var->nameref && var->value != NULL &&
+               depth++ < 32) {
+                var = find(var->value);
+        }
+        return var;
+}
+
+static SHELL_VAR_T * resolve_for_write(SHELL_VAR_T * var) {
+        int depth = 0;
+        while (var != NULL && var->nameref && var->value != NULL &&
+               depth++ < 32) {
+                const char * target = var->value;
+                SHELL_VAR_T * next  = find(target);
+                if (next == NULL) next = create_in(&global_vars, target);
+                var = next;
+        }
         return var;
 }
 
@@ -163,7 +186,7 @@ bool shellvar_local(const char * name, const char * value) {
 }
 
 const char * shellvar_get(const char * name) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         if (var == NULL) return NULL;
         if (var->is_array) {
                 VAR_ELEM_T * elem = array_find(var, "0");
@@ -177,6 +200,7 @@ bool shellvar_set(const char * name, const char * value) {
 
         if (!name_valid(name) || value == NULL) return false;
         var = find(name);
+        if (var != NULL) var = resolve_for_write(var);
         if (var != NULL && var->is_array)
                 return shellvar_array_set(name, "0", value);
         if (var == NULL) var = create_in(&global_vars, name);
@@ -195,6 +219,7 @@ bool shellvar_set_exported(const char * name,
 
         if (!name_valid(name)) return false;
         var = find(name);
+        if (var != NULL) var = resolve_for_write(var);
         if (var == NULL) var = create_in(&global_vars, name);
         if (var == NULL || var->readonly) return false;
         char * copy = value == NULL ? NULL : strdup(value);
@@ -217,6 +242,7 @@ bool shellvar_export(const char * name, bool enable) {
 bool shellvar_readonly(const char * name) {
         if (!name_valid(name)) return false;
         SHELL_VAR_T * var = find(name);
+        if (var != NULL) var = resolve_for_write(var);
         if (var == NULL) var = create_in(&global_vars, name);
         if (var == NULL) return false;
         var->readonly = true;
@@ -224,7 +250,7 @@ bool shellvar_readonly(const char * name) {
 }
 
 bool shellvar_is_readonly(const char * name) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         return var != NULL && var->readonly;
 }
 
@@ -234,7 +260,26 @@ bool shellvar_is_exported(const char * name) {
 }
 
 bool shellvar_exists(const char * name) {
-        return find(name) != NULL;
+        return resolve(find(name)) != NULL;
+}
+
+bool shellvar_nameref(const char * name, bool enable) {
+        if (!name_valid(name)) return false;
+        SHELL_VAR_T * var = find(name); /* the nameref itself, not its target */
+        if (var == NULL) var = create_in(&global_vars, name);
+        if (var == NULL) return false;
+        var->nameref = enable;
+        return true;
+}
+
+bool shellvar_is_nameref(const char * name) {
+        SHELL_VAR_T * var = find(name);
+        return var != NULL && var->nameref;
+}
+
+const char * shellvar_nameref_value(const char * name) {
+        SHELL_VAR_T * var = find(name);
+        return var != NULL && var->nameref ? var->value : NULL;
 }
 
 /* ── arrays ── */
@@ -279,6 +324,7 @@ static VAR_ELEM_T * array_find(SHELL_VAR_T * var, const char * key) {
 
 bool shellvar_make_array(const char * name, bool assoc) {
         SHELL_VAR_T * var = find(name);
+        if (var != NULL) var = resolve_for_write(var);
         if (var == NULL) var = create_in(&global_vars, name);
         if (var == NULL || var->readonly) return false;
         if (!var->is_array) {
@@ -289,12 +335,12 @@ bool shellvar_make_array(const char * name, bool assoc) {
 }
 
 bool shellvar_is_array(const char * name) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         return var != NULL && var->is_array;
 }
 
 bool shellvar_is_assoc(const char * name) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         return var != NULL && var->is_array && var->is_assoc;
 }
 
@@ -332,14 +378,14 @@ bool shellvar_array_set(const char * name,
 }
 
 const char * shellvar_array_get(const char * name, const char * key) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         if (var == NULL || !var->is_array) return NULL;
         VAR_ELEM_T * elem = array_find(var, key);
         return elem == NULL ? NULL : elem->value;
 }
 
 bool shellvar_array_unset(const char * name, const char * key) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         if (var == NULL || !var->is_array) return false;
         char normalized[64];
         resolve_key(var, key, normalized, sizeof(normalized));
@@ -359,7 +405,7 @@ bool shellvar_array_unset(const char * name, const char * key) {
 }
 
 size_t shellvar_array_next_index(const char * name) {
-        SHELL_VAR_T * var   = find(name);
+        SHELL_VAR_T * var   = resolve(find(name));
         long long max_index = -1;
         if (var == NULL || !var->is_array) return 0;
         for (size_t i = 0; i < var->elem_count; i++) {
@@ -373,7 +419,7 @@ size_t shellvar_array_next_index(const char * name) {
 }
 
 size_t shellvar_array_count(const char * name) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         return var != NULL && var->is_array ? var->elem_count : 0;
 }
 
@@ -393,7 +439,7 @@ void shellvar_array_each(const char * name,
                                           const char * value,
                                           void * arg),
                          void * arg) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         if (var == NULL || !var->is_array) return;
         VAR_ELEM_T * sorted = malloc(
             (var->elem_count == 0 ? 1 : var->elem_count) * sizeof(*sorted));
@@ -408,7 +454,7 @@ void shellvar_array_each(const char * name,
 }
 
 void shellvar_array_clear(const char * name) {
-        SHELL_VAR_T * var = find(name);
+        SHELL_VAR_T * var = resolve(find(name));
         if (var == NULL || !var->is_array) return;
         for (size_t i = 0; i < var->elem_count; i++) {
                 free(var->elems[i].key);
@@ -427,27 +473,48 @@ static void unlink_from(SHELL_VAR_T ** list, SHELL_VAR_T * target) {
         }
 }
 
-bool shellvar_unset(const char * name) {
-        if (name == NULL) return false;
+static void destroy_var(SHELL_VAR_T * var) {
+        free(var->name);
+        free(var->value);
+        for (size_t i = 0; i < var->elem_count; i++) {
+                free(var->elems[i].key);
+                free(var->elems[i].value);
+        }
+        free(var->elems);
+        free(var);
+}
+
+static bool detach_var(SHELL_VAR_T * var) {
         for (VAR_FRAME_T * frame = frames; frame != NULL; frame = frame->next) {
-                SHELL_VAR_T * var = find_in(frame->vars, name);
-                if (var != NULL) {
-                        if (var->readonly) return false;
+                if (find_in(frame->vars, var->name) == var) {
                         unlink_from(&frame->vars, var);
-                        free(var->name);
-                        free(var->value);
-                        free(var);
                         return true;
                 }
         }
-        SHELL_VAR_T * var = find_in(global_vars, name);
-        if (var != NULL) {
-                if (var->readonly) return false;
+        if (find_in(global_vars, var->name) == var) {
                 unlink_from(&global_vars, var);
-                free(var->name);
-                free(var->value);
-                free(var);
+                return true;
         }
+        return false;
+}
+
+bool shellvar_unset(const char * name) {
+        if (name == NULL) return false;
+        SHELL_VAR_T * var = resolve(find(name));
+        if (var == NULL) return true;
+        if (var->readonly) return false;
+        if (!detach_var(var)) return false;
+        destroy_var(var);
+        return true;
+}
+
+bool shellvar_unset_self(const char * name) {
+        if (name == NULL) return false;
+        SHELL_VAR_T * var = find(name);
+        if (var == NULL) return true;
+        if (var->readonly) return false;
+        if (!detach_var(var)) return false;
+        destroy_var(var);
         return true;
 }
 
@@ -566,7 +633,8 @@ char ** shellvar_env(void) {
         char ** env  = calloc(exported + 1, sizeof(*env));
         size_t index = 0;
         for (size_t i = 0; i < count && env != NULL; i++) {
-                if (!list[i]->exported || list[i]->is_array) continue;
+                if (!list[i]->exported || list[i]->is_array || list[i]->nameref)
+                        continue;
                 const char * value =
                     list[i]->value == NULL ? "" : list[i]->value;
                 size_t len = strlen(list[i]->name) + strlen(value) + 2;
@@ -597,11 +665,14 @@ static void print_quoted(const char * value) {
 }
 
 static void print_declare_var(SHELL_VAR_T * var) {
-        printf("declare -%s%s%s %s",
-               var->exported ? "x" : "",
-               var->readonly ? "r" : "",
-               var->is_array ? (var->is_assoc ? "A" : "a") : "",
-               var->name);
+        char flags[8];
+        size_t flag_count = 0;
+        if (var->exported) flags[flag_count++] = 'x';
+        if (var->readonly) flags[flag_count++] = 'r';
+        if (var->nameref) flags[flag_count++] = 'n';
+        if (var->is_array) flags[flag_count++] = var->is_assoc ? 'A' : 'a';
+        flags[flag_count] = '\0';
+        printf("declare -%s%s %s", flag_count == 0 ? "-" : "", flags, var->name);
         if (var->is_array) {
                 fputs("=(", stdout);
                 for (size_t i = 0; i < var->elem_count; i++) {

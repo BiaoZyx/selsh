@@ -1559,7 +1559,14 @@ static char * render_word(const WORD_T * word) {
                                     lookup_var(inner,
                                                indirect_scratch,
                                                sizeof(indirect_scratch));
-                                if (target != NULL) append_var(&out, target);
+                                const char * nameref_raw =
+                                    shellvar_is_nameref(inner)
+                                        ? shellvar_nameref_value(inner)
+                                        : NULL;
+                                if (nameref_raw != NULL)
+                                        append_var(&out, nameref_raw);
+                                else if (target != NULL)
+                                        append_var(&out, target);
                                 free(inner);
                                 break;
                         }
@@ -3092,7 +3099,15 @@ static void expand_word_argv(const WORD_T * word, ARGV * argv) {
                                     lookup_var(inner,
                                                indirect_scratch,
                                                sizeof(indirect_scratch));
-                                if (target != NULL) {
+                                const char * nameref_raw =
+                                    shellvar_is_nameref(inner)
+                                        ? shellvar_nameref_value(inner)
+                                        : NULL;
+                                if (nameref_raw != NULL) {
+                                        append_split(&fields, &current,
+                                                     &pattern, nameref_raw,
+                                                     quoted, ifs, &keep_empty);
+                                } else if (target != NULL) {
                                         char value_scratch[1024];
                                         const char * value =
                                             lookup_var(target,
@@ -7193,7 +7208,8 @@ static int declare_operands(size_t argc,
                             bool export_it,
                             bool readonly_it,
                             bool array_flag,
-                            bool assoc_flag) {
+                            bool assoc_flag,
+                            bool nameref_flag) {
         int status = 0;
         for (; index < argc; index++) {
                 char * equals      = strchr(argv[index], '=');
@@ -7226,6 +7242,7 @@ static int declare_operands(size_t argc,
                         (void)shellvar_make_array(name, assoc_flag);
                 if (export_it) (void)shellvar_export(name, true);
                 if (readonly_it) (void)shellvar_readonly(name);
+                if (nameref_flag) (void)shellvar_nameref(name, true);
                 free(name);
         }
         return status;
@@ -7238,6 +7255,7 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
         bool global      = false;
         bool array_flag  = false;
         bool assoc_flag  = false;
+        bool nameref_flag = false;
         size_t index     = 1;
 
         while (index < argc &&
@@ -7264,6 +7282,9 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
                                 break;
                         case 'A':
                                 assoc_flag = enable;
+                                break;
+                        case 'n':
+                                nameref_flag = enable;
                                 break;
                         case 'i':
                         case 'f':
@@ -7297,7 +7318,8 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
                                 export_it,
                                 readonly_it,
                                 array_flag,
-                                assoc_flag);
+                                assoc_flag,
+                                nameref_flag);
 }
 
 static SHOPT_ENTRY_T * shopt_find(const char * name);
@@ -9009,8 +9031,9 @@ static int run_builtin(char ** argv, size_t argc) {
                 return 0;
         }
         if (strcmp(name, "unset") == 0) {
-                bool functions = false;
-                bool variables = false;
+                bool functions  = false;
+                bool variables  = false;
+                bool unset_self = false;
                 int status     = 0;
                 for (size_t i = 1; i < argc; i++) {
                         if (strcmp(argv[i], "-f") == 0) {
@@ -9019,6 +9042,10 @@ static int run_builtin(char ** argv, size_t argc) {
                         }
                         if (strcmp(argv[i], "-v") == 0) {
                                 variables = true;
+                                continue;
+                        }
+                        if (strcmp(argv[i], "-n") == 0) {
+                                unset_self = true;
                                 continue;
                         }
                         if (functions && !variables) {
@@ -9056,8 +9083,10 @@ static int run_builtin(char ** argv, size_t argc) {
                                         shell_exit_status    = 2;
                                         break;
                                 }
+                        } else if (unset_self) {
+                                (void)shellvar_unset_self(argv[i]);
                         } else {
-                                shellvar_unset(argv[i]);
+                                (void)shellvar_unset(argv[i]);
                         }
                 }
                 return status;

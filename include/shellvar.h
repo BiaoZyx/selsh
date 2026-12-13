@@ -32,6 +32,12 @@ bool shellvar_is_readonly(const char * nonnull name);
 bool shellvar_is_exported(const char * nonnull name);
 bool shellvar_exists(const char * nonnull name);
 
+/* nameref (declare -n) */
+bool shellvar_nameref(const char * nonnull name, bool enable);
+bool shellvar_is_nameref(const char * nonnull name);
+const char * nullable shellvar_nameref_value(const char * nonnull name);
+bool shellvar_unset_self(const char * nonnull name);
+
 /* Arrays (indexed or associative). */
 bool shellvar_make_array(const char * nonnull name, bool assoc);
 bool shellvar_is_array(const char * nonnull name);
