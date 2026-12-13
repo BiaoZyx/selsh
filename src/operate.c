@@ -165,26 +165,60 @@ static char * buf_steal(BUF * buf) {
 /* String vector. */
 typedef struct {
         char ** items;
+        WORD_T ** array_items; /* optional WE_ARRAY payload per item */
         size_t len;
         size_t cap;
 } ARGV;
+
+static void argv_free(ARGV * argv);
 
 static void argv_push(ARGV * argv, char * item) {
         if (argv->len + 1 >= argv->cap) {
                 size_t new_cap = argv->cap == 0 ? 8 : argv->cap * 2;
                 argv->items =
                     mem_realloc(argv->items, new_cap * sizeof(*argv->items));
+                argv->array_items = mem_realloc(
+                    argv->array_items, new_cap * sizeof(*argv->array_items));
                 argv->cap = new_cap;
         }
-        argv->items[argv->len++] = item;
-        argv->items[argv->len]   = NULL;
+        argv->items[argv->len]       = item;
+        argv->array_items[argv->len] = NULL;
+        argv->len++;
+        argv->items[argv->len] = NULL;
+}
+
+static void argv_push_array(ARGV * argv, char * item, WORD_T * array_word) {
+        argv_push(argv, item);
+        argv->array_items[argv->len - 1] = array_word;
+}
+
+/* Move every item (and its array payload) from src to dst. */
+static void argv_move(ARGV * dst, ARGV * src) {
+        for (size_t i = 0; i < src->len; i++) {
+                char * item   = src->items[i];
+                WORD_T * meta = src->array_items == NULL
+                                    ? NULL
+                                    : src->array_items[i];
+                if (meta != NULL)
+                        argv_push_array(dst, item, meta);
+                else
+                        argv_push(dst, item);
+                src->items[i] = NULL;
+                if (src->array_items != NULL) src->array_items[i] = NULL;
+        }
+        argv_free(src);
 }
 
 static void argv_free(ARGV * argv) {
         if (argv->items == NULL) return;
-        for (size_t i = 0; i < argv->len; i++) free(argv->items[i]);
+        for (size_t i = 0; i < argv->len; i++) {
+                free(argv->items[i]);
+                if (argv->array_items != NULL) free(argv->array_items[i]);
+        }
         free(argv->items);
-        argv->items = NULL;
+        free(argv->array_items);
+        argv->items       = NULL;
+        argv->array_items = NULL;
         argv->len = argv->cap = 0;
 }
 
@@ -307,6 +341,8 @@ static SHELL_JOB_T * shell_jobs;
 static int next_job_id = 1;
 static size_t function_generation;
 static bool arena_persistent_refs;
+static WORD_T ** pending_array_items;
+static size_t pending_array_count;
 
 static pid_t shell_pgid;
 static int job_terminal = -1;
@@ -3345,8 +3381,13 @@ static void expand_word_argv(const WORD_T * word, ARGV * argv) {
                         free(number.data);
                         break;
                 }
-                case WE_ARRAY:
+                case WE_ARRAY: {
+                        char * name = render_word(&element->data.array.name);
+                        WORD_T * wrapper = mem_alloc(sizeof(*wrapper));
+                        *wrapper = (WORD_T){.elements = element, .flags = word->flags};
+                        argv_push_array(argv, name, wrapper);
                         break;
+                }
                 case WE_PROCFIL: {
                         char * path = make_procsub(element->data.procsub.cmd,
                                                    element->data.procsub.input);
@@ -5907,11 +5948,47 @@ static int builtin_ulimit(size_t argc, char ** argv) {
 }
 
 static int builtin_readonly(size_t argc, char ** argv) {
-        if (argc == 1 || (argc == 2 && strcmp(argv[1], "-p") == 0)) {
+        bool print     = false;
+        bool array_flag = false;
+        bool assoc_flag = false;
+        size_t index   = 1;
+
+        for (; index < argc; index++) {
+                if (argv[index][0] != '-' || argv[index][1] == '\0') break;
+                if (strcmp(argv[index], "--") == 0) { index++; break; }
+                for (const char * o = argv[index] + 1; *o != '\0'; o++) {
+                        switch (*o) {
+                        case 'p': print = true; break;
+                        case 'a': array_flag = true; break;
+                        case 'A': assoc_flag = true; break;
+                        case 'f': break; /* readonly functions: later */
+                        default:
+                                shell_error("readonly: invalid option -%c", *o);
+                                return 2;
+                        }
+                }
+        }
+        if (print || index >= argc) {
                 shellvar_print(false, true);
                 return 0;
         }
-        for (size_t i = 1; i < argc; i++) {
+        for (size_t i = index; i < argc; i++) {
+                WORD_T * array_word =
+                    pending_array_items != NULL && i < pending_array_count
+                        ? pending_array_items[i]
+                        : NULL;
+                if (array_word != NULL && array_word->elements != NULL
+                    && array_word->elements->type == WE_ARRAY) {
+                        char * name = shell_strdup(argv[i]);
+                        if (!shellvar_exists(name))
+                                (void)shellvar_set_exported(name, NULL, false);
+                        if (array_flag || assoc_flag)
+                                (void)shellvar_make_array(name, assoc_flag);
+                        (void)assign_array_word(array_word);
+                        (void)shellvar_readonly(name);
+                        free(name);
+                        continue;
+                }
                 char * equals   = strchr(argv[i], '=');
                 size_t name_len = equals == NULL ? strlen(argv[i])
                                                  : (size_t)(equals - argv[i]);
@@ -7212,6 +7289,25 @@ static int declare_operands(size_t argc,
                             bool nameref_flag) {
         int status = 0;
         for (; index < argc; index++) {
+                WORD_T * array_word =
+                    pending_array_items != NULL && index < pending_array_count
+                        ? pending_array_items[index]
+                        : NULL;
+                if (array_word != NULL && array_word->elements != NULL
+                    && array_word->elements->type == WE_ARRAY) {
+                        char * name = shell_strdup(argv[index]);
+                        if (local_scope)
+                                (void)shellvar_local(name, NULL);
+                        else if (!shellvar_exists(name))
+                                (void)shellvar_set_exported(name, NULL, false);
+                        if (array_flag || assoc_flag)
+                                (void)shellvar_make_array(name, assoc_flag);
+                        (void)assign_array_word(array_word);
+                        if (export_it) (void)shellvar_export(name, true);
+                        if (readonly_it) (void)shellvar_readonly(name);
+                        free(name);
+                        continue;
+                }
                 char * equals      = strchr(argv[index], '=');
                 size_t name_len    = equals == NULL
                                          ? strlen(argv[index])
@@ -9403,6 +9499,18 @@ run_function(SHELL_FUNCTION_T * function, size_t argc, char ** argv) {
 
 /* ── simple commands ── */
 
+static int run_builtin_meta(char ** argv, size_t argc, WORD_T ** meta,
+                            size_t meta_count) {
+        WORD_T ** saved_items = pending_array_items;
+        size_t saved_count     = pending_array_count;
+        pending_array_items    = meta;
+        pending_array_count    = meta_count;
+        int status             = run_builtin(argv, argc);
+        pending_array_items    = saved_items;
+        pending_array_count    = saved_count;
+        return status;
+}
+
 static int run_simple(COMMAND_T * command) {
         SIMPLE_CMD_T * simple = command->body.simple;
         ARGV rendered         = {0};
@@ -9491,9 +9599,7 @@ static int run_simple(COMMAND_T * command) {
                         (void)apply_assignment_save(
                             rendered.items[i], &saved_env[saved_env_count++]);
         }
-        for (size_t i = 0; i < command_words.len; i++)
-                argv_push(&rendered, command_words.items[i]);
-        free(command_words.items);
+        argv_move(&rendered, &command_words);
 
         if (expansion_failed) {
                 if (!shell_interactive) {
@@ -9556,11 +9662,11 @@ static int run_simple(COMMAND_T * command) {
                 SHELL_FUNCTION_T * function;
 
                 if (is_special_builtin(argv[0])) {
-                        status = run_builtin(argv, argc);
+                        status = run_builtin_meta(argv, argc, rendered.array_items == NULL ? NULL : rendered.array_items + command_index, argc);
                 } else if ((function = function_find(argv[0])) != NULL) {
                         status = run_function(function, argc, argv);
                 } else if (builtin_name(argv[0])) {
-                        status = run_builtin(argv, argc);
+                        status = run_builtin_meta(argv, argc, rendered.array_items == NULL ? NULL : rendered.array_items + command_index, argc);
                 } else if (find_in_path(argv[0]) == NULL
                            && function_find("command_not_found_handle") != NULL) {
                         SHELL_FUNCTION_T *handler = function_find("command_not_found_handle");
