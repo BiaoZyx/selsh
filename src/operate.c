@@ -43,6 +43,8 @@ static void shell_error(const char * format, ...);
 static int signal_number(const char * text);
 static const char * signal_name(int number);
 static char * find_in_path(const char * name);
+static bool * option_value(const char * name);
+static const char * shellopts_value(char * scratch, size_t cap);
 static int builtin_cd(size_t argc, char ** argv);
 typedef struct shell_job SHELL_JOB_T;
 static SHELL_JOB_T * job_by_spec(const char * spec);
@@ -245,6 +247,7 @@ static bool opt_posix;
 static bool opt_braceexpand = true;
 
 static bool shell_interactive;
+static int bash_subshell_level;
 
 void evil_shell_set_interactive(bool value) {
         shell_interactive = value;
@@ -476,6 +479,42 @@ static unsigned long next_random(void) {
 
 static const char *
 dynamic_var_value(const char * name, char * scratch, size_t cap) {
+if (strcmp(name, "BASHPID") == 0) {
+        snprintf(scratch, cap, "%ld", (long)getpid());
+        return scratch;
+}
+if (strcmp(name, "PPID") == 0) {
+        snprintf(scratch, cap, "%ld", (long)getppid());
+        return scratch;
+}
+if (strcmp(name, "BASH_SUBSHELL") == 0) {
+        snprintf(scratch, cap, "%d", bash_subshell_level);
+        return scratch;
+}
+if (strcmp(name, "EPOCHSECONDS") == 0) {
+        snprintf(scratch, cap, "%lld", (long long)time(NULL));
+        return scratch;
+}
+if (strcmp(name, "EPOCHREALTIME") == 0) {
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        snprintf(scratch, cap, "%lld.%06ld", (long long)now.tv_sec, now.tv_nsec / 1000);
+        return scratch;
+}
+if (strcmp(name, "BASHOPTS") == 0) {
+        size_t used = 0;
+        scratch[0] = '\0';
+        for (size_t i = 0; i < sizeof(shopt_entries) / sizeof(shopt_entries[0]); i++) {
+                if (!*shopt_entries[i].value) continue;
+                int written = snprintf(scratch + used, cap - used, "%s%s",
+                                       used == 0 ? "" : ":", shopt_entries[i].name);
+                if (written < 0) break;
+                used += (size_t)written;
+        }
+        return scratch;
+}
+if (strcmp(name, "SHELLOPTS") == 0)
+        return shellopts_value(scratch, cap);
         if (strcmp(name, "RANDOM") == 0) {
                 snprintf(scratch, cap, "%lu", next_random());
                 return scratch;
@@ -793,6 +832,7 @@ static char * capture_command(COMMAND_T * command) {
         if (pid == 0) {
                 int status;
                 job_handoff_suppressed = true;
+                bash_subshell_level++;
                 traps_reset_in_child();
                 close(pipe_fds[0]);
                 if (dup2(pipe_fds[1], STDOUT_FILENO) == -1) _exit(127);
@@ -1435,6 +1475,7 @@ static char * make_procsub(COMMAND_T * cmd, bool input) {
                 pid_t grandchild = fork();
                 if (grandchild != 0) _exit(0);
                 job_handoff_suppressed = true;
+                bash_subshell_level++;
                 traps_reset_in_child();
                 if (input) {
                         if (dup2(fds[1], STDOUT_FILENO) == -1) _exit(1);
@@ -4160,6 +4201,7 @@ static int run_external(char ** argv) {
         }
         if (pid == 0) {
                 job_handoff_suppressed = true;
+                bash_subshell_level++;
                 if (jc) (void)setpgid(0, 0);
                 traps_reset_in_child();
                 char * path = find_in_path(argv[0]);
@@ -6448,6 +6490,20 @@ bool evil_shell_set_option_by_name(const char * name, bool enable) {
         if (option_value(name) == NULL) return false;
         shell_option_set(name, enable);
         return true;
+}
+
+static const char * shellopts_value(char * scratch, size_t cap) {
+        size_t used = 0;
+        scratch[0] = '\0';
+        for (size_t i = 0; i < sizeof(option_names) / sizeof(option_names[0]); i++) {
+                bool * value = option_value(option_names[i].name);
+                if (value == NULL || !*value) continue;
+                int written = snprintf(scratch + used, cap - used, "%s%s",
+                                       used == 0 ? "" : ":", option_names[i].name);
+                if (written < 0) break;
+                used += (size_t)written;
+        }
+        return scratch;
 }
 
 static void shell_option_set(const char * name, bool enable) {
@@ -9830,6 +9886,7 @@ static int run_pipeline(COMMAND_T * command) {
                 }
                 if (pids[i] == 0) {
                         job_handoff_suppressed = true;
+                        bash_subshell_level++;
                         if (jc) (void)setpgid(0, i == 0 ? 0 : pids[0]);
                         traps_reset_in_child();
                         if (i > 0 && !fd_dup_to(pipes[i - 1][0], STDIN_FILENO))
@@ -10512,6 +10569,7 @@ static int run_coproc(COMMAND_T *command) {
         }
         if (pid == 0) {
                 job_handoff_suppressed = true;
+                bash_subshell_level++;
                 if (dup2(in_fds[0], STDIN_FILENO) == -1) _exit(1);
                 if (dup2(out_fds[1], STDOUT_FILENO) == -1) _exit(1);
                 if (in_fds[0] > 2) close(in_fds[0]);
@@ -10583,6 +10641,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                         }
                         if (pid == 0) {
                                 job_handoff_suppressed = true;
+                                bash_subshell_level++;
                                 if (jc) (void)setpgid(0, 0);
                                 traps_reset_in_child();
                                 int status = evil_operate(connection->left);
@@ -10645,6 +10704,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                 }
                 if (pid == 0) {
                         job_handoff_suppressed = true;
+                        bash_subshell_level++;
                         if (jc) (void)setpgid(0, 0);
                         traps_reset_in_child();
                         COMMAND_T * body = command->body.subshell == NULL

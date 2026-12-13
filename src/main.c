@@ -321,6 +321,24 @@ int main(int argc, char * nullable * nonnull argv) {
                 }
         }
         if (shellvar_get("OPTIND") == NULL) (void)shellvar_set("OPTIND", "1");
+        {
+                const char * level = shellvar_get("SHLVL");
+                int next = level == NULL ? 1 : (int)strtol(level, NULL, 10) + 1;
+                char buffer[16];
+                snprintf(buffer, sizeof(buffer), "%d", next);
+                (void)shellvar_set("SHLVL", buffer);
+        }
+        (void)shellvar_set("BASH_VERSION", "5.3.9(1)-release");
+        (void)shellvar_make_array("BASH_VERSINFO", false);
+        {
+                static const char *const info[] = {"5", "3", "9", "1", "release",
+                                                   "x86_64-unknown-linux", "5.3.9(1)-release"};
+                for (size_t i = 0; i < sizeof(info) / sizeof(info[0]); i++) {
+                        char key[16];
+                        snprintf(key, sizeof(key), "%zu", i);
+                        (void)shellvar_array_set("BASH_VERSINFO", key, info[i]);
+                }
+        }
 
         for (; index < argc; index++) {
                 const char * arg = argv[index];
