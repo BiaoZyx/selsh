@@ -10117,7 +10117,7 @@ static bool cond_unary_op(const char * text) {
         static const char * const ops[] = {
             "-e", "-f", "-d", "-r", "-w", "-x", "-s", "-z",
             "-n", "-t", "-b", "-c", "-p", "-S", "-g", "-u",
-            "-k", "-h", "-L", "-O", "-G", "-N", "-v", "-o",
+            "-k", "-h", "-L", "-O", "-G", "-N", "-v", "-o", "-R",
         };
         for (size_t i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
                 if (strcmp(text, ops[i]) == 0) return true;
@@ -10126,8 +10126,22 @@ static bool cond_unary_op(const char * text) {
 }
 
 static bool cond_eval_unary(const char * op, const char * arg) {
-        if (strcmp(op, "-v") == 0)
+        if (strcmp(op, "-v") == 0) {
+                size_t len = strlen(arg);
+                const char * bracket = strchr(arg, '[');
+                if (bracket != NULL && len > 0 && arg[len - 1] == ']') {
+                        char * base = shell_strndup(arg, (size_t)(bracket - arg));
+                        char * subscript = shell_strndup(
+                            bracket + 1, len - (size_t)(bracket - arg) - 2);
+                        bool found = shellvar_array_get(base, subscript) != NULL;
+                        free(base);
+                        free(subscript);
+                        return found;
+                }
                 return shellvar_exists(arg) || shellvar_is_array(arg);
+        }
+        if (strcmp(op, "-R") == 0)
+                return shellvar_is_nameref(arg);
         if (strcmp(op, "-o") == 0) {
                 bool * value = option_value(arg);
                 if (value != NULL) return *value;
