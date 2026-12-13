@@ -16,6 +16,7 @@ static OPTION_ENTRY_T options[OPT_COUNT] = {
     [OPT_COMPLETE_COMMAND]    = {"complete_command",    true },
     [OPT_COMPLETE_PATH]       = {"complete_path",       true },
     [OPT_COMPLETE_VAR]        = {"complete_var",        true },
+    [OPT_COMPLETE_MENU]       = {"complete_menu",       true },
     [OPT_AUTOSUGGEST]         = {"autosuggest",         true },
     [OPT_AUTOSUGGEST_HISTORY] = {"autosuggest_history", true },
     [OPT_HIGHLIGHT]           = {"highlight",           true },

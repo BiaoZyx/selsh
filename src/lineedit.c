@@ -696,7 +696,26 @@ static void replace_word(EDIT * edit,
         edit->pos = cursor;
 }
 
+#define MENU_MAX 256
+
+static char *menu_items[MENU_MAX];
+static size_t menu_count;
+static size_t menu_index;
+static size_t menu_start;
+
+static void menu_reset(void) {
+        for (size_t i = 0; i < menu_count; i++)
+                free(menu_items[i]);
+        menu_count = 0;
+        menu_index = 0;
+}
+
 static void complete(EDIT * edit) {
+        if (menu_count > 0) {
+                replace_word(edit, menu_start, menu_items[menu_index], false);
+                menu_index = (menu_index + 1) % menu_count;
+                return;
+        }
         if (!option_get(OPT_COMPLETE)) return;
         size_t start  = word_start(edit);
         char * prefix = strndup(edit->data + start, edit->pos - start);
@@ -736,6 +755,13 @@ static void complete(EDIT * edit) {
                                candidates.items[0][j] == candidates.items[i][j])
                                 j++;
                         common = j;
+                        if (option_get(OPT_COMPLETE_MENU)) {
+                                menu_reset();
+                                menu_start = start;
+                                for (size_t i = 0; i < candidates.count && i < MENU_MAX; i++)
+                                        menu_items[menu_count++] = strdup(candidates.items[i]);
+                                menu_index = 0;
+                        }
                 }
                 if (common > strlen(prefix)) {
                         char * part = strndup(candidates.items[0], common);
@@ -1450,6 +1476,8 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
                 free(suggestion);
 
                 int ch = read_byte();
+                if (menu_count > 0 && ch != 9)
+                        menu_reset();
                 if (ch == -1) {
                         raw_leave(&terminal);
                         vi_state_free(&vi_state);
