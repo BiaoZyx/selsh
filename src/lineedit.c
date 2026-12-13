@@ -1411,7 +1411,7 @@ static char * fallback_readline(const char * prompt) {
         return line;
 }
 
-char * nullable evil_readline(const char * nonnull prompt) {
+static char * evil_readline_impl(const char * prompt, const char * initial) {
         if (!isatty(STDIN_FILENO) || !option_get(OPT_LINEEDIT))
                 return fallback_readline(prompt);
 
@@ -1421,6 +1421,8 @@ char * nullable evil_readline(const char * nonnull prompt) {
 
         EDIT edit;
         edit_init(&edit);
+        if (initial != NULL)
+                edit_set(&edit, initial);
         int history_index = (int)history_count;
         bool vi_insert    = true;
         bool first_render = true;
@@ -1768,4 +1770,13 @@ char * nullable evil_readline(const char * nonnull prompt) {
                         history_index = (int)history_count;
                 }
         }
+}
+
+char * nullable evil_readline(const char * nonnull prompt) {
+        return evil_readline_impl(prompt, NULL);
+}
+
+char * nullable evil_readline_initial(const char * nonnull prompt,
+                                      const char * nonnull initial) {
+        return evil_readline_impl(prompt, initial);
 }

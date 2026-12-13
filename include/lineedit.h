@@ -8,6 +8,10 @@
    Returns a malloc'ed line without the newline, or NULL on EOF. */
 char * nullable evil_readline(const char * nonnull prompt);
 
+/* Like evil_readline, but starts the edit buffer with `initial` (read -e -i). */
+char * nullable evil_readline_initial(const char * nonnull prompt,
+                                      const char * nonnull initial);
+
 /* History access for the fc builtin. */
 size_t evil_history_count(void);
 const char * nullable evil_history_at(size_t index);

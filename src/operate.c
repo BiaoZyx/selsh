@@ -4460,6 +4460,8 @@ static int builtin_read(size_t argc, char ** argv) {
         int fd                  = STDIN_FILENO;
         const char * prompt     = NULL;
         const char * array_name = NULL;
+        const char * initial_text = NULL;
+        bool use_editor         = false;
         size_t index            = 1;
 
         while (index < argc && argv[index][0] == '-' &&
@@ -4473,7 +4475,7 @@ static int builtin_read(size_t argc, char ** argv) {
                 while (arg[pos] != '\0') {
                         char option        = arg[pos++];
                         const char * value = NULL;
-                        bool needs_value   = strchr("nNdtupa", option) != NULL;
+                        bool needs_value   = strchr("nNdtupai", option) != NULL;
                         if (needs_value) {
                                 if (arg[pos] != '\0') {
                                         value = arg + pos;
@@ -4495,7 +4497,11 @@ static int builtin_read(size_t argc, char ** argv) {
                                 silent = true;
                                 break;
                         case 'e':
-                                break; /* line editing: use current editor */
+                                use_editor = true;
+                                break;
+                        case 'i':
+                                initial_text = value;
+                                break;
                         case 'n':
                         case 'N':
                                 exact    = option == 'N';
@@ -4528,7 +4534,7 @@ static int builtin_read(size_t argc, char ** argv) {
                 shell_error("read: invalid timeout: %s", argv[index - 1]);
                 return 2;
         }
-        if (prompt != NULL && isatty(fd)) {
+        if (prompt != NULL && isatty(fd) && !(use_editor && !have_timeout)) {
                 fputs(prompt, stderr);
                 fflush(stderr);
         }
@@ -4559,6 +4565,21 @@ static int builtin_read(size_t argc, char ** argv) {
         bool hit_eof       = false;
         bool timed_out     = false;
         bool hit_delimiter = false;
+        bool editor_mode   = use_editor && isatty(fd) && !have_timeout;
+        if (editor_mode) {
+                char * edited = evil_readline_initial(
+                    prompt == NULL ? "" : prompt,
+                    initial_text == NULL ? "" : initial_text);
+                if (edited == NULL) {
+                        hit_eof = true;
+                } else {
+                        buf_append(&line, edited);
+                        got           = true;
+                        hit_delimiter = true;
+                        free(edited);
+                    }
+                }
+        else
         for (;;) {
                 char ch;
                 int result = read_one_byte(fd, &ch, have_timeout, &deadline);
