@@ -636,7 +636,8 @@ word:;
                 }
         }
         /* Alias expansion in command position. */
-        if ((flags & CHKALIAS) && alias_depth < 32) {
+        if ((flags & CHKALIAS) && selsh_shopt_get("expand_aliases") &&
+            alias_depth < 32) {
                 char * raw         = strndup(ws, wn);
                 const char * value = raw == NULL ? NULL : alias_get(raw);
                 if (value != NULL) {
@@ -1477,8 +1478,13 @@ static COMMAND_T * nullable parse_function_def(INPUT * nonnull in,
         struct function_def * fd = stalloc(s, sizeof(struct function_def));
         memset(fd, 0, sizeof(struct function_def));
         fd->name = strndup(t->start, (size_t)(t->end - t->start));
-        lex1(in, ctx, h, 0, s); /* ( */
-        lex1(in, ctx, h, 0, s); /* ) */
+        TOKEN_T *after_name = lex1(in, ctx, h, 0, s);
+        if (after_name->type == TOK_LPAREN) {
+                TOKEN_T *close = lex1(in, ctx, h, 0, s);
+                if (close->type != TOK_RPAREN) syntax_fail();
+        } else {
+                unlex(in, ctx, h, after_name->start);
+        }
         nl(in, ctx, h, s);
         fd->body = parse_shell_command(in, ctx, h, s);
         if (!fd->body) return NULL;

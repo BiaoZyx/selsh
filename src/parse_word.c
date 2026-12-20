@@ -992,22 +992,51 @@ static WORD_T * nullable parse_word_mode(INPUT * nonnull in,
                         if ((word_start || tilde_prefix) && !in_quote &&
                             !heredoc && mode != WORD_ARITH) {
                                 in->cursor++;
-                                we                = we_alloc(st, WE_TILDE);
-                                we->data.prefix   = NULL; /* default = $HOME */
-                                const char * user = in->cursor;
-                                while (in->cursor < in->end &&
-                                       (isalnum((unsigned char)*in->cursor) ||
-                                        *in->cursor == '_' ||
-                                        *in->cursor == '-' ||
-                                        *in->cursor == '.'))
-                                        in->cursor++;
-                                if (in->cursor > user)
-                                        we->data.prefix =
-                                            we_literal(
-                                                st,
-                                                user,
-                                                (size_t)(in->cursor - user))
-                                                ->data.literal;
+                                char *candidate =
+                                    stalloc(st, (size_t)(in->end - in->cursor) + 1);
+                                size_t n = 0;
+                                const char *q = in->cursor;
+                                while (q < in->end && *q != '/' &&
+                                       !(assignment_word && *q == ':')) {
+                                        if (*q == '\\' && q + 1 < in->end) {
+                                                candidate[n++] = q[1];
+                                                q += 2;
+                                                continue;
+                                        }
+                                        if (*q == '\'' || *q == '"') {
+                                                char quote = *q++;
+                                                while (q < in->end && *q != quote) {
+                                                        if (quote == '"' && *q == '\\'
+                                                            && q + 1 < in->end) {
+                                                                q++;
+                                                                candidate[n++] = *q++;
+                                                        } else {
+                                                                candidate[n++] = *q++;
+                                                        }
+                                                }
+                                                if (q < in->end) q++;
+                                                continue;
+                                        }
+                                        candidate[n++] = *q++;
+                                }
+                                candidate[n] = '\0';
+                                we = we_alloc(st, WE_TILDE);
+                                bool consume = true;
+                                if (n == 0) {
+                                        we->data.prefix = NULL;
+                                } else if (strcmp(candidate, "+") == 0
+                                           || strcmp(candidate, "-") == 0
+                                           || getpwnam(candidate) != NULL) {
+                                        we->data.prefix = candidate;
+                                } else {
+                                        consume = false;
+                                }
+                                if (consume) {
+                                        in->cursor = q;
+                                } else {
+                                        we->type = WE_LITERAL;
+                                        we->data.literal = "~";
+                                }
                         } else {
                                 in->cursor++;
                                 we = we_literal(st, "~", 1);

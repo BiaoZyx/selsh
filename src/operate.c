@@ -1018,10 +1018,10 @@ static long long arith_var_value(const char * name) {
         return end == text ? 0 : value;
 }
 
-static void arith_var_set(const char * name, long long value) {
+static bool arith_var_set(const char * name, long long value) {
         char number[32];
         snprintf(number, sizeof(number), "%lld", value);
-        shell_setenv(name, number, 1);
+        return shell_setenv(name, number, 1) == 0;
 }
 
 static bool arith_name(ARITH * arith, const char ** start, size_t * len) {
@@ -1134,9 +1134,11 @@ static long long arith_primary(ARITH * arith) {
                 char * name = shell_strndup(start, len);
                 value       = arith_var_value(name);
                 if (arith_match(arith, "++")) {
-                        if (arith->noeval == 0) arith_var_set(name, value + 1);
+                        if (arith->noeval == 0 && !arith_var_set(name, value + 1))
+                                arith->error = true;
                 } else if (arith_match(arith, "--")) {
-                        if (arith->noeval == 0) arith_var_set(name, value - 1);
+                        if (arith->noeval == 0 && !arith_var_set(name, value - 1))
+                                arith->error = true;
                 }
                 free(name);
                 return value;
@@ -1157,7 +1159,8 @@ static long long arith_unary(ARITH * arith) {
                 }
                 char * name     = shell_strndup(start, len);
                 long long value = arith_var_value(name) + (increment ? 1 : -1);
-                if (arith->noeval == 0) arith_var_set(name, value);
+                if (arith->noeval == 0 && !arith_var_set(name, value))
+                        arith->error = true;
                 free(name);
                 return value;
         }
@@ -1415,7 +1418,8 @@ static long long arith_assignment(ARITH * arith) {
                                 result = right;
                                 break;
                         }
-                        if (arith->noeval == 0) arith_var_set(name, result);
+                        if (arith->noeval == 0 && !arith_var_set(name, result))
+                                arith->error = true;
                         free(name);
                         return result;
                 }
@@ -1437,6 +1441,9 @@ static bool eval_arithmetic(const char * expression, long long * result) {
         if (*arith.cursor != '\0') arith.error = true;
         return !arith.error;
 }
+
+static bool arith_expansion_failed;
+static bool arith_error_nonfatal;
 
 static bool arithmetic_value(const char * expression, long long * result) {
         if (strpbrk(expression, "$`") == NULL)
@@ -1463,8 +1470,9 @@ static void append_arithmetic(BUF * out, const char * expression) {
         char number[32];
 
         if (!arithmetic_value(expression, &result)) {
+                arith_expansion_failed = true;
                 shell_error("invalid arithmetic expression: %s", expression);
-                if (!shell_interactive && !shell_exit_requested) {
+                if (!arith_error_nonfatal && !shell_interactive && !shell_exit_requested) {
                         shell_exit_requested = true;
                         shell_exit_status    = 2;
                 }
@@ -1667,8 +1675,29 @@ static char * make_procsub(COMMAND_T * cmd, bool input) {
         return shell_strdup(path);
 }
 
+static char * tilde_value(const char * prefix) {
+        const char * value = NULL;
+        if (prefix == NULL) {
+                value = shellvar_get("HOME");
+        } else if (strcmp(prefix, "+") == 0) {
+                value = shellvar_get("PWD");
+        } else if (strcmp(prefix, "-") == 0) {
+                value = shellvar_get("OLDPWD");
+        } else {
+                struct passwd * user = getpwnam(prefix);
+                if (user != NULL) value = user->pw_dir;
+        }
+        if (value != NULL) return shell_strdup(value);
+        BUF out;
+        buf_init(&out);
+        buf_putc(&out, '~');
+        if (prefix != NULL) buf_append(&out, prefix);
+        return buf_steal(&out);
+}
+
 static char * shell_quote_string(const char * text) {
-        bool safe = text[0] != '\0';
+        if (text[0] == '\0') return shell_strdup("''");
+        bool safe = true;
         for (const char * p = text; *p != '\0'; p++) {
                 if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')
                       || (*p >= '0' && *p <= '9') || *p == '_' || *p == '.'
@@ -1677,8 +1706,26 @@ static char * shell_quote_string(const char * text) {
         }
         if (safe)
                 return shell_strdup(text);
+        bool needs_quotes = false;
+        for (const char * p = text; *p != '\0'; p++) {
+                unsigned char c = (unsigned char)*p;
+                if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c < 32
+                    || c == 127)
+                        needs_quotes = true;
+        }
         BUF out;
         buf_init(&out);
+        if (!needs_quotes) {
+                for (const char * p = text; *p != '\0'; p++) {
+                        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')
+                              || (*p >= '0' && *p <= '9') || *p == '_'
+                              || *p == '.' || *p == '/' || *p == '-'
+                              || *p == ':'))
+                                buf_putc(&out, '\\');
+                        buf_putc(&out, *p);
+                }
+                return buf_steal(&out);
+        }
         buf_putc(&out, '\'');
         for (const char * p = text; *p != '\0'; p++) {
                 if (*p == '\'')
@@ -2167,22 +2214,9 @@ static char * render_word(const WORD_T * word) {
                         break;
                 }
                 case WE_TILDE: {
-                        if (element->data.prefix != NULL) {
-                                struct passwd * user =
-                                    getpwnam(element->data.prefix);
-                                if (user != NULL && user->pw_dir != NULL)
-                                        buf_append(&out, user->pw_dir);
-                                else {
-                                        buf_putc(&out, '~');
-                                        buf_append(&out, element->data.prefix);
-                                }
-                        } else {
-                                const char * home = shellvar_get("HOME");
-                                if (home != NULL)
-                                        buf_append(&out, home);
-                                else
-                                        buf_putc(&out, '~');
-                        }
+                        char * home = tilde_value(element->data.prefix);
+                        buf_append(&out, home);
+                        free(home);
                         break;
                 }
                 }
@@ -2482,23 +2516,9 @@ static void expand_word_masked(const WORD_T * word,
                         break;
                 }
                 case WE_TILDE: {
-                        BUF home;
-                        buf_init(&home);
-                        if (element->data.prefix != NULL) {
-                                struct passwd * user =
-                                    getpwnam(element->data.prefix);
-                                if (user != NULL && user->pw_dir != NULL)
-                                        buf_append(&home, user->pw_dir);
-                                else {
-                                        buf_putc(&home, '~');
-                                        buf_append(&home, element->data.prefix);
-                                }
-                        } else {
-                                const char * value = shellvar_get("HOME");
-                                buf_append(&home, value == NULL ? "~" : value);
-                        }
-                        masked_append(text, mask, home.data, true);
-                        free(home.data);
+                        char * home = tilde_value(element->data.prefix);
+                        masked_append(text, mask, home, true);
+                        free(home);
                         break;
                 }
                 }
@@ -3080,6 +3100,99 @@ static bool extglob_match_inner(const char * pattern, size_t len, const char * t
         return matched;
 }
 
+static bool wild_char_equal(char a, char b, bool casefold) {
+        if (!casefold) return a == b;
+        return tolower((unsigned char)a) == tolower((unsigned char)b);
+}
+
+/* Parse a bracket expression starting at '['.  Returns the position after
+   the closing ']' or NULL when the bracket is unterminated. */
+static const char * wild_bracket(const char * p, char ch, bool casefold,
+                                bool * matched) {
+        const char * q = p + 1;
+        bool negate = false;
+        bool result = false;
+        bool first = true;
+
+        if (*q == '!' || *q == '^') {
+                negate = true;
+                q++;
+        }
+        while (*q != '\0') {
+                if (*q == ']' && !first) {
+                        *matched = negate ? !result : result;
+                        return q + 1;
+                }
+                char low = *q;
+                if (q[1] == '-' && q[2] != ']' && q[2] != '\0') {
+                        char high = q[2];
+                        char value = ch;
+                        if (casefold) {
+                                low = (char)tolower((unsigned char)low);
+                                high = (char)tolower((unsigned char)high);
+                                value = (char)tolower((unsigned char)value);
+                        }
+                        if (value >= low && value <= high) result = true;
+                        q += 3;
+                } else {
+                        if (wild_char_equal(ch, low, casefold)) result = true;
+                        q++;
+                }
+                first = false;
+        }
+        return NULL;
+}
+
+static bool wild_match_here(const char * pattern, const char * text,
+                            bool casefold) {
+        while (*pattern != '\0') {
+                if (*pattern == '*') {
+                        pattern++;
+                        while (*pattern == '*') pattern++;
+                        if (*pattern == '\0') return true;
+                        for (const char * q = text;; q++) {
+                                if (wild_match_here(pattern, q, casefold)) return true;
+                                if (*q == '\0') return false;
+                        }
+                }
+                if (*pattern == '?') {
+                        if (*text == '\0') return false;
+                        pattern++;
+                        text++;
+                        continue;
+                }
+                if (*pattern == '[') {
+                        bool matched = false;
+                        const char * after =
+                            wild_bracket(pattern, *text, casefold, &matched);
+                        if (after != NULL) {
+                                if (*text == '\0' || !matched) return false;
+                                pattern = after;
+                                text++;
+                                continue;
+                        }
+                        if (*text != '[') return false;
+                        pattern++;
+                        text++;
+                        continue;
+                }
+                if (*pattern == '\\' && pattern[1] != '\0') {
+                        if (!wild_char_equal(*text, pattern[1], casefold)) return false;
+                        pattern += 2;
+                        text++;
+                        continue;
+                }
+                if (!wild_char_equal(*text, *pattern, casefold)) return false;
+                pattern++;
+                text++;
+        }
+        return *text == '\0';
+}
+
+static bool wild_match(const char * pattern, const char * text, bool casefold) {
+        return wild_match_here(pattern, text, casefold);
+}
+
 static bool extglob_match(const char * pattern, const char * text, bool casefold) {
         char * pat = casefold ? ascii_lower_copy(pattern) : shell_strdup(pattern);
         char * txt = casefold ? ascii_lower_copy(text) : shell_strdup(text);
@@ -3597,24 +3710,10 @@ static void expand_word_argv(const WORD_T * word, ARGV * argv) {
                         break;
                 }
                 case WE_TILDE: {
-                        BUF home;
-                        buf_init(&home);
-                        if (element->data.prefix != NULL) {
-                                struct passwd * user =
-                                    getpwnam(element->data.prefix);
-                                if (user != NULL && user->pw_dir != NULL)
-                                        buf_append(&home, user->pw_dir);
-                                else {
-                                        buf_putc(&home, '~');
-                                        buf_append(&home, element->data.prefix);
-                                }
-                        } else {
-                                const char * value = shellvar_get("HOME");
-                                buf_append(&home, value == NULL ? "~" : value);
-                        }
-                        buf_append(&current, home.data);
-                        pattern_append(&pattern, home.data, true);
-                        free(home.data);
+                        char * home = tilde_value(element->data.prefix);
+                        buf_append(&current, home);
+                        pattern_append(&pattern, home, true);
+                        free(home);
                         keep_empty = true;
                         break;
                 }
@@ -5310,32 +5409,10 @@ static int builtin_printf(size_t argc, char ** argv) {
                                            : 0);
                                 break;
                         case 'q': {
-                                const char * text =
-                                    argument == NULL ? "" : argument;
-                                bool safe = text[0] != '\0';
-                                for (const char * q = text; *q != '\0'; q++) {
-                                        if (!((*q >= 'A' && *q <= 'Z') ||
-                                              (*q >= 'a' && *q <= 'z') ||
-                                              (*q >= '0' && *q <= '9') ||
-                                              *q == '_' || *q == '.' ||
-                                              *q == '/' || *q == '-')) {
-                                                safe = false;
-                                                break;
-                                        }
-                                }
-                                if (safe) {
-                                        fputs(text, stdout);
-                                } else {
-                                        putchar('\'');
-                                        for (const char * q = text; *q != '\0';
-                                             q++) {
-                                                if (*q == '\'')
-                                                        fputs("'\\''", stdout);
-                                                else
-                                                        putchar(*q);
-                                        }
-                                        putchar('\'');
-                                }
+                                char * quoted = shell_quote_string(
+                                    argument == NULL ? "" : argument);
+                                fputs(quoted, stdout);
+                                free(quoted);
                                 break;
                         }
                         case 'd':
@@ -10428,6 +10505,8 @@ static int run_pipeline(COMMAND_T * command) {
 
 /* ── control flow ── */
 
+static void cond_pattern_word(const WORD_T * word, BUF * pattern);
+
 static int run_case(COMMAND_T * command) {
         struct case_cmd * case_cmd = command->body.case_cmd;
         char * value;
@@ -10443,16 +10522,23 @@ static int run_case(COMMAND_T * command) {
                         for (WORD_LIST_T * pattern = clause->patterns;
                              pattern != NULL;
                              pattern = pattern->next) {
-                                char * pattern_text =
-                                    render_word(&pattern->word);
-                                bool match;
-                                if ((pattern->word.flags & WE_F_QUOTED) != 0)
-                                        match = strcmp(pattern_text, value) == 0;
-                                else if (shop_extglob)
-                                        match = extglob_match(pattern_text, value, false);
-                                else
-                                        match = fnmatch(pattern_text, value, 0) == 0;
-                                free(pattern_text);
+                                BUF pattern_buf;
+                                buf_init(&pattern_buf);
+                                bool saved_nonfatal = arith_error_nonfatal;
+                                arith_error_nonfatal = true;
+                                arith_expansion_failed = false;
+                                cond_pattern_word(&pattern->word, &pattern_buf);
+                                arith_error_nonfatal = saved_nonfatal;
+                                if (arith_expansion_failed) {
+                                        arith_expansion_failed = false;
+                                        free(pattern_buf.data);
+                                        free(value);
+                                        return 1;
+                                }
+                                bool match = shop_extglob
+                                                 ? extglob_match(pattern_buf.data, value, false)
+                                                 : wild_match(pattern_buf.data, value, false);
+                                free(pattern_buf.data);
                                 if (match) {
                                         matched = true;
                                         break;
@@ -10789,7 +10875,7 @@ static bool cond_eval_binary(const COND_TOKEN_T * left,
 #endif
                 bool equal = shop_extglob
                                  ? extglob_match(right->pattern, left->text, false)
-                                 : fnmatch(right->pattern, left->text, flags) == 0;
+                                 : wild_match(right->pattern, left->text, false);
                 return o[0] == '!' ? !equal : equal;
         }
         if (strcmp(o, "=~") == 0) {
