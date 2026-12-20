@@ -311,6 +311,9 @@ static bool shop_interactive_comments = true, shop_progcomp = true;
 static bool shop_sourcepath = true, shop_histexpand = true, shop_cmdhist = true;
 static bool shop_promptvars = true, shop_promptescape = true;
 static bool shop_patsub_replacement = true;
+static bool rl_completion_ignore_case;
+static bool rl_show_all_if_ambiguous = true;
+static int rl_bell_style = 1;
 static bool shop_histverify;
 static bool shop_globskipdots;
 static bool shop_autocd, shop_cdspell;
@@ -8505,6 +8508,36 @@ static void binding_remove(int key) {
         }
 }
 
+static void readline_apply_setting(const char * text) {
+        char * copy = shell_strdup(text);
+        char * save = NULL;
+        char * name = strtok_r(copy, " \t", &save);
+        char * value = strtok_r(NULL, " \t", &save);
+        if (name != NULL && value != NULL) {
+                if (strcmp(name, "completion-ignore-case") == 0) {
+                        rl_completion_ignore_case = strcmp(value, "on") == 0;
+                } else if (strcmp(name, "bell-style") == 0) {
+                        if (strcmp(value, "none") == 0 || strcmp(value, "off") == 0)
+                                rl_bell_style = 0;
+                        else if (strcmp(value, "visible") == 0)
+                                rl_bell_style = 2;
+                        else
+                                rl_bell_style = 1;
+                } else if (strcmp(name, "editing-mode") == 0) {
+                        if (strcmp(value, "vi") == 0) {
+                                opt_vi    = true;
+                                opt_emacs = false;
+                        } else if (strcmp(value, "emacs") == 0) {
+                                opt_vi    = false;
+                                opt_emacs = true;
+                        }
+                } else if (strcmp(name, "show-all-if-ambiguous") == 0) {
+                        rl_show_all_if_ambiguous = strcmp(value, "on") == 0;
+                }
+        }
+        free(copy);
+}
+
 static int builtin_bind(size_t argc, char ** argv) {
         if (argc == 1) {
                 for (KEY_BINDING_T * binding = key_bindings; binding != NULL;
@@ -8554,10 +8587,10 @@ static int builtin_bind(size_t argc, char ** argv) {
                         /* listing/query forms: accepted */
                 } else if (strcmp(arg, "-u") == 0 || strcmp(arg, "-m") == 0) {
                         if (i + 1 < argc) i++;
-                } else if (strncmp(arg, "set ", 4) == 0 ||
-                           strchr(arg, ':') != NULL) {
-                        /* readline variable setting or macro/function binding
-                         */
+                } else if (strncmp(arg, "set ", 4) == 0) {
+                        readline_apply_setting(arg + 4);
+                } else if (strchr(arg, ':') != NULL) {
+                        /* macro/function binding: accepted */
                 } else {
                         shell_error("bind: invalid option: %s", arg);
                         status = 1;
@@ -11183,6 +11216,13 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
         return 1;
 }
 
+static bool completion_prefix(const char * name, const char * prefix,
+                              size_t prefix_len) {
+        return rl_completion_ignore_case
+                   ? strncasecmp(name, prefix, prefix_len) == 0
+                   : strncmp(name, prefix, prefix_len) == 0;
+}
+
 void selsh_complete_command(const char * prefix,
                            bool (*emit)(const char * name, void * arg),
                            void * arg) {
@@ -11191,13 +11231,13 @@ void selsh_complete_command(const char * prefix,
         for (size_t i = 0;
              i < sizeof(shell_builtin_names) / sizeof(shell_builtin_names[0]);
              i++) {
-                if (strncmp(shell_builtin_names[i], prefix, prefix_len) == 0 &&
+                if (completion_prefix(shell_builtin_names[i], prefix, prefix_len) &&
                     !emit(shell_builtin_names[i], arg))
                         return;
         }
         for (SHELL_FUNCTION_T * function = shell_functions; function != NULL;
              function                    = function->next) {
-                if (strncmp(function->name, prefix, prefix_len) == 0 &&
+                if (completion_prefix(function->name, prefix, prefix_len) &&
                     !emit(function->name, arg))
                         return;
         }
@@ -11213,7 +11253,7 @@ void selsh_complete_command(const char * prefix,
                 struct dirent * entry;
                 while ((entry = readdir(directory)) != NULL) {
                         if (entry->d_name[0] == '.') continue;
-                        if (strncmp(entry->d_name, prefix, prefix_len) != 0)
+                        if (!completion_prefix(entry->d_name, prefix, prefix_len))
                                 continue;
                         size_t total = strlen(dir) + strlen(entry->d_name) + 2;
                         char * full  = mem_alloc(total);
@@ -11362,6 +11402,18 @@ bool selsh_option_ignoreeof(void) {
 
 bool selsh_option_vi_mode(void) {
         return opt_vi;
+}
+
+bool selsh_rl_completion_ignore_case(void) {
+        return rl_completion_ignore_case;
+}
+
+bool selsh_rl_show_all_if_ambiguous(void) {
+        return rl_show_all_if_ambiguous;
+}
+
+int selsh_rl_bell_style(void) {
+        return rl_bell_style;
 }
 
 int selsh_shutdown(void) {

@@ -50,6 +50,11 @@ void selsh_init_interactive(void);
 bool selsh_option_ignoreeof(void);
 bool selsh_option_vi_mode(void);
 
+/* readline settings applied via bind "set ..." */
+bool selsh_rl_completion_ignore_case(void);
+bool selsh_rl_show_all_if_ambiguous(void);
+int selsh_rl_bell_style(void);
+
 /* Emit command-name completion candidates (builtins, functions, PATH). */
 void selsh_complete_command(const char * prefix,
                            bool (*emit)(const char * name, void * arg),

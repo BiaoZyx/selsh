@@ -2,6 +2,7 @@
 /* Minimal interactive line editor: history, completion, autosuggestion,
  * highlighting. */
 #include "selshgeneral.h"
+#include <strings.h>
 
 #include "lineedit.h"
 #include "operate.h"
@@ -623,7 +624,11 @@ static void complete_path(const char * prefix, CANDIDATES * candidates) {
                 if (strcmp(entry->d_name, ".") == 0 ||
                     strcmp(entry->d_name, "..") == 0)
                         continue;
-                if (strncmp(entry->d_name, base, base_len) != 0) continue;
+                if ((selsh_rl_completion_ignore_case()
+                         ? strncasecmp(entry->d_name, base, base_len)
+                         : strncmp(entry->d_name, base, base_len))
+                    != 0)
+                        continue;
                 size_t total     = strlen(dir) + strlen(entry->d_name) + 2;
                 char * candidate = malloc(total);
                 char * full =
@@ -663,7 +668,11 @@ var_complete_callback(const char * name, const char * value, void * arg) {
         size_t len           = strlen(name);
 
         (void)value;
-        if (len == 0 || strncmp(name, ctx->prefix, strlen(ctx->prefix)) != 0)
+        if (len == 0
+            || (selsh_rl_completion_ignore_case()
+                    ? strncasecmp(name, ctx->prefix, strlen(ctx->prefix))
+                    : strncmp(name, ctx->prefix, strlen(ctx->prefix)))
+                   != 0)
                 return true;
         size_t total     = len + 4;
         char * candidate = malloc(total);
@@ -751,7 +760,8 @@ static void complete(EDIT * edit) {
         }
 
         if (candidates.count == 0) {
-                putchar('\a');
+                if (selsh_rl_bell_style() != 0)
+                        putchar('\a');
                 fflush(stdout);
         } else if (candidates.count == 1) {
                 bool is_dir =
