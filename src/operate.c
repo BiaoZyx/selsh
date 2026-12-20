@@ -51,6 +51,7 @@ static SHELL_JOB_T * job_by_spec(const char * spec);
 static void job_add_state(pid_t pid, const char * command, bool stopped);
 static void set_pipestatus(const int * statuses, size_t count);
 static void materialize_pipestatus(void);
+static void materialize_special_arrays(const char * name);
 static bool arithmetic_value(const char * expression, long long * result);
 static int saved_pipe_statuses[128];
 static size_t saved_pipe_status_count;
@@ -369,9 +370,19 @@ static void traps_reset_in_child(void);
 static char * shell_positional[256];
 static size_t shell_positional_count;
 static const char * shell_arg0 = "selsh";
+static const char * function_stack[64];
+static const char * source_stack[64];
+static size_t function_stack_depth;
+
+static const char * current_source_name(void) {
+        return function_stack_depth > 0
+                   ? source_stack[function_stack_depth - 1]
+                   : shell_arg0;
+}
 
 typedef struct shell_function {
         char * name;
+        char * source;
         COMMAND_T * body;
         struct shell_function * next;
 } SHELL_FUNCTION_T;
@@ -1443,8 +1454,7 @@ static const char * array_key(const char * name,
 }
 
 static const char * array_element(const char * name, const char * subscript) {
-        if (strcmp(name, "PIPESTATUS") == 0)
-                materialize_pipestatus();
+        materialize_special_arrays(name);
         char buffer[64];
         return shellvar_array_get(
             name, array_key(name, subscript, buffer, sizeof(buffer)));
@@ -1472,8 +1482,7 @@ static bool array_collect_cb(const char * key, const char * value, void * arg) {
 }
 
 static void array_values(const char * name, ARGV * out) {
-        if (strcmp(name, "PIPESTATUS") == 0)
-                materialize_pipestatus();
+        materialize_special_arrays(name);
         shellvar_array_each(name, array_collect_cb, out);
 }
 
@@ -1503,8 +1512,7 @@ static void prefix_names(const char * prefix, ARGV * out) {
 }
 
 static void array_keys(const char * name, ARGV * out) {
-        if (strcmp(name, "PIPESTATUS") == 0)
-                materialize_pipestatus();
+        materialize_special_arrays(name);
         shellvar_array_each(name, array_key_cb, out);
 }
 
@@ -1937,8 +1945,7 @@ static char * render_word(const WORD_T * word) {
                                 char * subscript = render_word_list(
                                     element->data.var_word.words);
                                 if (element->sub_op == V_ARRAY_LEN) {
-                                        if (strcmp(name, "PIPESTATUS") == 0)
-                                                materialize_pipestatus();
+                                        materialize_special_arrays(name);
                                         size_t length;
                                         char number[32];
                                         if (strcmp(subscript, "@") == 0 ||
@@ -3334,8 +3341,7 @@ static void expand_word_argv(const WORD_T * word, ARGV * argv) {
                                             element->data.var_word.words);
                                 }
                                 if (element->sub_op == V_ARRAY_LEN) {
-                                        if (strcmp(name, "PIPESTATUS") == 0)
-                                                materialize_pipestatus();
+                                        materialize_special_arrays(name);
                                         char number[32];
                                         size_t length;
                                         if (strcmp(subscript, "@") == 0 ||
@@ -5458,7 +5464,14 @@ static int builtin_dot(size_t argc, char ** argv) {
         }
 
         return_context_depth++;
+        size_t saved_stack_depth = function_stack_depth;
+        if (function_stack_depth < 64) {
+                function_stack[function_stack_depth] = "source";
+                source_stack[function_stack_depth] = argv[1];
+                function_stack_depth++;
+        }
         int status = selsh_run_string(source.data);
+        function_stack_depth = saved_stack_depth;
         run_special_trap(trap_return);
         return_context_depth--;
         if (shell_return_requested) {
@@ -9825,10 +9838,13 @@ static void function_set(const char * name, COMMAND_T * body) {
         if (function == NULL) {
                 function        = mem_alloc(sizeof(*function));
                 function->name  = shell_strdup(name);
+                function->source = NULL;
                 function->next  = shell_functions;
                 shell_functions = function;
         }
         function->body = body;
+        free(function->source);
+        function->source = shell_strdup(current_source_name());
         function_generation++;
 }
 
@@ -9847,8 +9863,16 @@ run_function(SHELL_FUNCTION_T * function, size_t argc, char ** argv) {
         shell_return_requested = false;
         shell_return_status    = last_status;
         shellvar_push_frame();
+        size_t saved_stack_depth = function_stack_depth;
+        if (function_stack_depth < 64) {
+                function_stack[function_stack_depth] = function->name;
+                source_stack[function_stack_depth] =
+                    function->source != NULL ? function->source : current_source_name();
+                function_stack_depth++;
+        }
         return_context_depth++;
         status = selsh_operate(function->body);
+        function_stack_depth = saved_stack_depth;
         if (opt_functrace) run_special_trap(trap_return);
         return_context_depth--;
         shellvar_pop_frame();
@@ -10117,6 +10141,37 @@ static void materialize_pipestatus(void) {
                 snprintf(value, sizeof(value), "%d", saved_pipe_statuses[i]);
                 (void)shellvar_array_set("PIPESTATUS", key, value);
         }
+}
+
+static void materialize_funcname(void) {
+        (void)shellvar_make_array("FUNCNAME", false);
+        shellvar_array_clear("FUNCNAME");
+        for (size_t i = 0; i < function_stack_depth; i++) {
+                char key[32];
+                snprintf(key, sizeof(key), "%zu", i);
+                (void)shellvar_array_set(
+                    "FUNCNAME", key, function_stack[function_stack_depth - 1 - i]);
+        }
+}
+
+static void materialize_bash_source(void) {
+        (void)shellvar_make_array("BASH_SOURCE", false);
+        shellvar_array_clear("BASH_SOURCE");
+        for (size_t i = 0; i < function_stack_depth; i++) {
+                char key[32];
+                snprintf(key, sizeof(key), "%zu", i);
+                (void)shellvar_array_set(
+                    "BASH_SOURCE", key, source_stack[function_stack_depth - 1 - i]);
+        }
+}
+
+static void materialize_special_arrays(const char * name) {
+        if (strcmp(name, "PIPESTATUS") == 0)
+                materialize_pipestatus();
+        else if (strcmp(name, "FUNCNAME") == 0)
+                materialize_funcname();
+        else if (strcmp(name, "BASH_SOURCE") == 0)
+                materialize_bash_source();
 }
 
 static void set_pipestatus(const int * statuses, size_t count) {
