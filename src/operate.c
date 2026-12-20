@@ -294,6 +294,7 @@ static bool opt_posix;
 static bool opt_braceexpand = true;
 
 static bool shell_interactive;
+static uint32_t runtime_lineno;
 static int bash_subshell_level;
 
 void selsh_set_interactive(bool value) {
@@ -540,6 +541,10 @@ static unsigned long next_random(void) {
 
 static const char *
 dynamic_var_value(const char * name, char * scratch, size_t cap) {
+        if (strcmp(name, "LINENO") == 0) {
+                snprintf(scratch, cap, "%u", (unsigned)runtime_lineno);
+                return scratch;
+        }
 if (strcmp(name, "BASHPID") == 0) {
         snprintf(scratch, cap, "%ld", (long)getpid());
         return scratch;
@@ -11194,6 +11199,8 @@ int selsh_operate(COMMAND_T * command) {
         if (command == NULL) return last_status;
         if (shell_exit_requested) return last_status;
 
+        uint32_t saved_lineno = runtime_lineno;
+        runtime_lineno        = command->line;
         bool timed = (command->flags & CMD_TIME_PIPELINE) != 0;
         struct timespec time_start = {0, 0};
         struct rusage self_start = {0}, child_start = {0};
@@ -11278,6 +11285,7 @@ int selsh_operate(COMMAND_T * command) {
                 fprintf(stderr, "real %.3f\nuser %.3f\nsys %.3f\n", elapsed, user, sys);
         }
         trap_run_pending();
+        runtime_lineno = saved_lineno;
         return status;
 }
 

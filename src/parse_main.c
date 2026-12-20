@@ -401,6 +401,25 @@ static void scan_word_raw(INPUT * nonnull in) {
         }
 }
 
+static size_t current_line = 1;
+
+static size_t input_line(const INPUT * in) {
+        static const char * line_source;
+        static const char * line_scan;
+        static size_t line_number = 1;
+
+        if (line_source != in->source || line_scan == NULL || line_scan > in->cursor) {
+                line_source = in->source;
+                line_scan   = in->source;
+                line_number = 1;
+        }
+        while (line_scan < in->cursor) {
+                if (*line_scan == '\n') line_number++;
+                line_scan++;
+        }
+        return line_number;
+}
+
 TOKEN_T * nonnull lex(INPUT * nonnull in,
                       TOKEN_T * nonnull ctx,
                       uint8_t flags,
@@ -421,8 +440,9 @@ again:
                 in->cursor += 2; /* line continuation between tokens */
                 goto again;
         }
-        tok->start = in->cursor;
-        tok->end   = NULL;
+        current_line = input_line(in);
+        tok->start   = in->cursor;
+        tok->end     = NULL;
         if (in->cursor >= in->end) {
                 tok->type = TOK_EOF;
                 tok->end  = in->cursor;
@@ -887,6 +907,7 @@ static COMMAND_T * nonnull cmd_new(CMD_TYPE t, STAREA_T * nonnull s) {
         COMMAND_T * c = stalloc(s, sizeof(COMMAND_T));
         memset(c, 0, sizeof(COMMAND_T));
         c->type = t;
+        c->line = (uint32_t)current_line;
         return c;
 }
 static void redir_add(COMMAND_T * nonnull c, REDIR_T * nonnull r) {
