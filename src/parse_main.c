@@ -1291,6 +1291,48 @@ static bool word_bare_assignment_name(const WORD_T * word,
         return true;
 }
 
+static bool fd_var_word(const char * start, const char * end,
+                         const char ** name, size_t * len) {
+        if (end - start < 3 || start[0] != '{' || end[-1] != '}') return false;
+        const char * n = start + 1;
+        size_t l       = (size_t)(end - start - 2);
+        if (l == 0) return false;
+        if (!((n[0] >= 'A' && n[0] <= 'Z') || (n[0] >= 'a' && n[0] <= 'z')
+              || n[0] == '_'))
+                return false;
+        for (size_t i = 1; i < l; i++) {
+                if (!((n[i] >= 'A' && n[i] <= 'Z') || (n[i] >= 'a' && n[i] <= 'z')
+                      || (n[i] >= '0' && n[i] <= '9') || n[i] == '_'))
+                        return false;
+        }
+        *name = n;
+        *len  = l;
+        return true;
+}
+
+static void parse_redirection(INPUT * in, TOKEN_T * ctx, size_t * h,
+                              STAREA_T * s, COMMAND_T * cmd, TOKEN_T * redir,
+                              const char * fd_var) {
+        REDIR_T * r = stalloc(s, sizeof(REDIR_T));
+        memset(r, 0, sizeof(REDIR_T));
+        r->instruction     = (enum redir_instruction)redir->data.redir.instruction;
+        r->redirector.dest = redir->data.redir.fd;
+        if (fd_var != NULL) r->fd_var = strndup(fd_var, strlen(fd_var));
+        TOKEN_T * rt = lex1(in, ctx, h, 0, s);
+        if (r->instruction == REDIR_READ_UNTIL || r->instruction == REDIR_DEBLANK_READ) {
+                if (rt->type != TOK_WORD) syntax_fail();
+                heredoc_register(r, rt->start, rt->end,
+                                 r->instruction == REDIR_DEBLANK_READ);
+        } else if (rt->type == TOK_WORD) {
+                WORD_T * wn        = stalloc(s, sizeof(WORD_T));
+                *wn                = rt->data.word;
+                r->redirectee.path = wn;
+        } else {
+                syntax_fail();
+        }
+        redir_add(cmd, r);
+}
+
 static COMMAND_T * nullable parse_simple_command(INPUT * nonnull in,
                                                  TOKEN_T * nonnull ctx,
                                                  size_t * nonnull h,
@@ -1367,37 +1409,27 @@ static COMMAND_T * nullable parse_simple_command(INPUT * nonnull in,
                                 unlex(in, ctx, h, peek->start);
                         }
                         WORD_LIST_T * wl = stalloc(s, sizeof(WORD_LIST_T));
+                        const char * fd_name = NULL;
+                        size_t fd_len        = 0;
+                        if (fd_var_word(t->start, t->end, &fd_name, &fd_len)) {
+                                TOKEN_T * peek = lex1(in, ctx, h, 0, s);
+                                if (peek->type == TOK_REDIR) {
+                                        char * name = strndup(fd_name, fd_len);
+                                        parse_redirection(in, ctx, h, s, cmd, peek, name);
+                                        free(name);
+                                        continue;
+                                }
+                                unlex(in, ctx, h, peek->start);
+                        }
                         wl->word         = t->data.word;
                         wl->next         = NULL;
                         *wt              = wl;
                         wt               = &wl->next;
                         continue;
                 }
-                case TOK_REDIR: {
-                        REDIR_T * r = stalloc(s, sizeof(REDIR_T));
-                        memset(r, 0, sizeof(REDIR_T));
-                        r->instruction =
-                            (enum redir_instruction)t->data.redir.instruction;
-                        r->redirector.dest = t->data.redir.fd;
-                        TOKEN_T * rt       = lex1(in, ctx, h, 0, s);
-                        if (r->instruction == REDIR_READ_UNTIL ||
-                            r->instruction == REDIR_DEBLANK_READ) {
-                                if (rt->type != TOK_WORD) syntax_fail();
-                                heredoc_register(r,
-                                                 rt->start,
-                                                 rt->end,
-                                                 r->instruction ==
-                                                     REDIR_DEBLANK_READ);
-                        } else if (rt->type == TOK_WORD) {
-                                WORD_T * wn        = stalloc(s, sizeof(WORD_T));
-                                *wn                = rt->data.word;
-                                r->redirectee.path = wn;
-                        } else {
-                                syntax_fail();
-                        }
-                        redir_add(cmd, r);
+                case TOK_REDIR:
+                        parse_redirection(in, ctx, h, s, cmd, t, NULL);
                         continue;
-                }
                 default:
                         if (t->type == TOK_NEWLINE && had_pending) {
                                 list_newline_pending = true;

@@ -3714,6 +3714,14 @@ static bool redir_open_file(const char * path, int target, int flags) {
 
 static int redir_failure_status = 2;
 
+static int allocate_fd(void) {
+        for (int fd = 10; fd < 1024; fd++) {
+                if (fcntl(fd, F_GETFD) == -1 && errno == EBADF)
+                        return fd;
+        }
+        return -1;
+}
+
 static bool redir_apply_one(REDIR_T * redir,
                             SAVED_FD * saved,
                             size_t * saved_count,
@@ -3765,6 +3773,24 @@ static bool redir_apply_one(REDIR_T * redir,
                         }
                         argument = shell_strdup(fields.items[0]);
                         argv_free(&fields);
+                }
+        }
+
+        if (redir->fd_var != NULL) {
+                if (argument != NULL && strcmp(argument, "-") == 0) {
+                        const char * current = shellvar_get(redir->fd_var);
+                        if (current != NULL) {
+                                close((int)strtol(current, NULL, 10));
+                                (void)shellvar_unset(redir->fd_var);
+                        }
+                        free(argument);
+                        return true;
+                }
+                target = allocate_fd();
+                if (target < 0) {
+                        shell_error("cannot allocate file descriptor");
+                        free(argument);
+                        return false;
                 }
         }
 
@@ -3876,6 +3902,11 @@ static bool redir_apply_one(REDIR_T * redir,
                 break;
         }
 
+        if (ok && redir->fd_var != NULL) {
+                char number[16];
+                snprintf(number, sizeof(number), "%d", target);
+                (void)shell_setenv(redir->fd_var, number, 1);
+        }
         free(argument);
         return ok;
 }

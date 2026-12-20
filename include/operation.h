@@ -187,6 +187,7 @@ typedef struct redir_s {
         enum redir_instruction instruction;
         REDIRECTEE_T redirectee;
         char * nullable heredoc_eof;
+        char * nullable fd_var; /* {var}>file */
 } REDIR_T;
 
 /* ── case 匹配 ── */
