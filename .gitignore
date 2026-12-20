@@ -1,6 +1,7 @@
 # Markdown (all under sh-dev)
 *.md
 !TODO.md
+!tests/external-suites.md
 
 # Backup files
 *.bak.*
