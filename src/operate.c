@@ -5774,6 +5774,17 @@ static int builtin_command(size_t argc, char ** argv) {
         return run_external(argv + first);
 }
 
+static bool is_shell_keyword(const char * name) {
+        static const char *const keywords[] = {
+            "if", "then", "else", "elif", "fi", "case", "esac", "for", "select",
+            "while", "until", "do", "done", "in", "function", "time", "coproc",
+        };
+        for (size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++) {
+                if (strcmp(name, keywords[i]) == 0) return true;
+        }
+        return false;
+}
+
 static int builtin_type(size_t argc, char ** argv) {
         bool all          = false;
         bool type_only    = false;
@@ -5795,7 +5806,8 @@ static int builtin_type(size_t argc, char ** argv) {
                         case 'P': force_path = true; break;
                         case 'f': no_functions = true; break;
                         default:
-                                shell_error("type: invalid option -%c", *o);
+                                shell_error("type: %s: invalid option", arg);
+                                fputs("type: usage: type [-afptP] name [name ...]\n", stderr);
                                 return 2;
                         }
                 }
@@ -5814,6 +5826,15 @@ static int builtin_type(size_t argc, char ** argv) {
                                         puts("alias");
                                 else if (!path_only)
                                         printf("%s is aliased to `%s'\n", name, alias_value);
+                                if (!all)
+                                        continue;
+                        }
+                        if (is_shell_keyword(name)) {
+                                found = true;
+                                if (type_only)
+                                        puts("keyword");
+                                else if (!path_only)
+                                        printf("%s is a shell keyword\n", name);
                                 if (!all)
                                         continue;
                         }
@@ -7368,7 +7389,7 @@ static int builtin_compopt(size_t argc, char ** argv) {
 bool selsh_completion_nospace(void) { return completion_nospace; }
 
 static int builtin_alias(size_t argc, char ** argv) {
-        if (argc == 1) {
+        if (argc == 1 || (argc == 2 && strcmp(argv[1], "-p") == 0)) {
                 for (const char * name = NULL;
                      (name = alias_next_name(name)) != NULL;)
                         printf("alias %s='%s'\n", name, alias_get(name));
