@@ -28,6 +28,7 @@ static OPTION_ENTRY_T options[OPT_COUNT] = {
     [OPT_HIGHLIGHT_REDIR]     = {"highlight_redir",     true },
     [OPT_HIGHLIGHT_ERROR]     = {"highlight_error",     true },
     [OPT_HISTORY]             = {"history",             true },
+    [OPT_HISTSEARCH]         = {"histsearch",           true },
     [OPT_VIM]                 = {"vim",                 false},
 };
 

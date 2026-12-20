@@ -22,6 +22,7 @@ typedef enum option_id {
         OPT_HIGHLIGHT_REDIR,
         OPT_HIGHLIGHT_ERROR,
         OPT_HISTORY,
+        OPT_HISTSEARCH,
         OPT_VIM,
         OPT_COUNT
 } OPTION_ID;

@@ -819,6 +819,7 @@ static void history_show(EDIT * edit, int index) {
                 edit_set(edit, "");
                 return;
         }
+
         edit_set(edit, history[index]);
 }
 
@@ -1469,6 +1470,18 @@ static char * fallback_readline(const char * prompt) {
         return line;
 }
 
+static const char * history_search(const char * query, size_t * index) {
+        history_load();
+        if (query[0] == '\0') return NULL;
+        for (size_t i = *index; i-- > 0;) {
+                if (strstr(history[i], query) != NULL) {
+                        *index = i;
+                        return history[i];
+                }
+        }
+        return NULL;
+}
+
 static char * selsh_readline_impl(const char * prompt, const char * initial) {
         if (!isatty(STDIN_FILENO) || !option_get(OPT_LINEEDIT))
                 return fallback_readline(prompt);
@@ -1487,8 +1500,18 @@ static char * selsh_readline_impl(const char * prompt, const char * initial) {
         last_cursor_up    = 0;
         char vi_pending   = 0;
         VI_STATE vi_state = {0};
+        bool search_active = false;
+        char search_query[256];
+        size_t search_len = 0;
+        size_t search_index = 0;
+        char * search_saved = NULL;
 
         for (;;) {
+                if (search_active) {
+                        fputs("\r\x1b[K", stdout);
+                        printf("(reverse-i-search)`%s': %s", search_query, edit.data);
+                        fflush(stdout);
+                } else {
                 char * suggestion      = make_suggestion(&edit);
                 const char * mode_text = NULL;
                 if (selsh_option_vi_mode() || option_get(OPT_VIM)) {
@@ -1506,8 +1529,60 @@ static char * selsh_readline_impl(const char * prompt, const char * initial) {
                        mode_text);
                 first_render = false;
                 free(suggestion);
+                }
 
                 int ch = read_byte();
+                if (search_active) {
+                        if (ch == 18) {
+                                if (search_index > 0) search_index--;
+                                const char *match = history_search(search_query, &search_index);
+                                if (match != NULL) edit_set(&edit, match);
+                                continue;
+                        }
+                        if (ch == 7 || ch == 27) {
+                                if (search_saved != NULL) edit_set(&edit, search_saved);
+                                free(search_saved);
+                                search_saved = NULL;
+                                search_active = false;
+                                continue;
+                        }
+                        if (ch == 127 || ch == 8) {
+                                if (search_len > 0) search_query[--search_len] = '\0';
+                                search_index = history_count;
+                                const char *match = history_search(search_query, &search_index);
+                                if (match != NULL) edit_set(&edit, match);
+                                else if (search_len == 0 && search_saved != NULL) edit_set(&edit, search_saved);
+                                continue;
+                        }
+                        if (ch == '\r' || ch == '\n') {
+                                search_active = false;
+                                free(search_saved);
+                                search_saved = NULL;
+                                /* fall through and accept the line */
+                        } else if (ch >= 32 && ch < 127) {
+                                if (search_len + 1 < sizeof(search_query)) {
+                                        search_query[search_len++] = (char)ch;
+                                        search_query[search_len] = '\0';
+                                }
+                                search_index = history_count;
+                                const char *match = history_search(search_query, &search_index);
+                                if (match != NULL) edit_set(&edit, match);
+                                continue;
+                        } else {
+                                continue;
+                        }
+                }
+                if (ch == 18 && option_get(OPT_HISTSEARCH)) {
+                        history_load();
+                        if (history_count > 0) {
+                                search_active = true;
+                                search_saved = strdup(edit.data);
+                                search_query[0] = '\0';
+                                search_len = 0;
+                                search_index = history_count;
+                        }
+                        continue;
+                }
                 if (menu_count > 0 && ch != 9)
                         menu_reset();
                 if (ch == -1) {
