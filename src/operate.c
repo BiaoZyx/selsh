@@ -310,10 +310,12 @@ static bool shop_expand_aliases = true, shop_histappend, shop_checkwinsize;
 static bool shop_interactive_comments = true, shop_progcomp = true;
 static bool shop_sourcepath = true, shop_histexpand = true, shop_cmdhist = true;
 static bool shop_promptvars = true, shop_promptescape = true;
+static bool shop_patsub_replacement = true;
 static bool shop_histverify;
 static bool shop_globskipdots;
 static bool shop_autocd, shop_cdspell;
 static bool expansion_failed;
+static bool completion_nospace;
 
 typedef struct {
         const char * name;
@@ -341,6 +343,7 @@ static SHOPT_ENTRY_T shopt_entries[] = {
     {"xpg_echo",             &opt_xpg_echo            },
     {"histverify",           &shop_histverify         },
     {"globskipdots",         &shop_globskipdots       },
+    {"patsub_replacement",   &shop_patsub_replacement },
     {"autocd",               &shop_autocd              },
     {"cdspell",              &shop_cdspell             },
 };
@@ -760,6 +763,24 @@ static bool glob_match(const char * pattern, const char * text, size_t len) {
         return matched;
 }
 
+static void append_replacement(BUF * out, const char * replacement,
+                               const char * value, size_t start, size_t end) {
+        if (!shop_patsub_replacement) {
+                buf_append(out, replacement);
+                return;
+        }
+        for (const char * p = replacement; *p != '\0'; p++) {
+                if (*p == '\\' && p[1] == '&') {
+                        buf_putc(out, '&');
+                        p++;
+                } else if (*p == '&') {
+                        buf_append_n(out, value + start, end - start);
+                } else {
+                        buf_putc(out, *p);
+                }
+        }
+}
+
 static char * pattern_substitute(const char * value,
                                  const char * pattern,
                                  const char * replacement,
@@ -783,7 +804,7 @@ static char * pattern_substitute(const char * value,
                         }
                 }
                 if (best != SIZE_MAX) {
-                        buf_append(&out, replacement);
+                        append_replacement(&out, replacement, value, 0, best);
                         buf_append(&out, value + best);
                 } else {
                         buf_append(&out, value);
@@ -800,7 +821,7 @@ static char * pattern_substitute(const char * value,
                 }
                 if (best != SIZE_MAX) {
                         buf_append_n(&out, value, best);
-                        buf_append(&out, replacement);
+                        append_replacement(&out, replacement, value, best, len);
                 } else {
                         buf_append(&out, value);
                 }
@@ -823,7 +844,7 @@ static char * pattern_substitute(const char * value,
                         pos++;
                         continue;
                 }
-                buf_append(&out, replacement);
+                append_replacement(&out, replacement, value, pos, match);
                 if (match == pos) {
                         if (pos < len) buf_putc(&out, value[pos]);
                         pos++;
@@ -7166,6 +7187,7 @@ bool selsh_complete_spec(const char *line, size_t cursor,
                 }
                 free(copy);
         } else if (strcmp(spec->kind, "function") == 0) {
+                completion_nospace = false;
                 completion_set_array("COMP_WORDS", &words);
                 char number[32];
                 snprintf(number, sizeof(number), "%zu", words.len - 1);
@@ -7221,12 +7243,20 @@ static int builtin_compgen(size_t argc, char **argv) {
         return complete_parse(argc, argv, true);
 }
 
-static int builtin_compopt(size_t argc, char **argv) {
-        /* Options affect the current completion in bash; accepted here. */
-        (void)argc;
-        (void)argv;
+static int builtin_compopt(size_t argc, char ** argv) {
+        for (size_t i = 1; i < argc; i++) {
+                const char * arg = argv[i];
+                if ((strcmp(arg, "-o") == 0 || strcmp(arg, "+o") == 0)
+                    && i + 1 < argc) {
+                        const char * option = argv[++i];
+                        if (strcmp(option, "nospace") == 0)
+                                completion_nospace = arg[0] == '-';
+                }
+        }
         return 0;
 }
+
+bool selsh_completion_nospace(void) { return completion_nospace; }
 
 static int builtin_alias(size_t argc, char ** argv) {
         if (argc == 1) {

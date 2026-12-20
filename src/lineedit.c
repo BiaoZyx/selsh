@@ -733,6 +733,7 @@ static void complete(EDIT * edit) {
         char * prefix = strndup(edit->data + start, edit->pos - start);
         if (prefix == NULL) return;
         CANDIDATES candidates = {0};
+        bool spec_handled = false;
 
         if (prefix[0] == '$') {
                 if (option_get(OPT_COMPLETE_VAR))
@@ -744,7 +745,7 @@ static void complete(EDIT * edit) {
         } else if (selsh_shopt_get("progcomp") &&
                    selsh_complete_spec(edit->data, edit->pos, candidate_emit,
                                       &candidates)) {
-                /* programmable completion handled it */
+                spec_handled = true;
         } else if (option_get(OPT_COMPLETE_PATH)) {
                 complete_path(prefix, &candidates);
         }
@@ -755,7 +756,9 @@ static void complete(EDIT * edit) {
         } else if (candidates.count == 1) {
                 bool is_dir =
                     candidates.items[0][strlen(candidates.items[0]) - 1] == '/';
-                replace_word(edit, start, candidates.items[0], !is_dir);
+                replace_word(edit, start, candidates.items[0],
+                             !is_dir
+                                 && !(spec_handled && selsh_completion_nospace()));
         } else {
                 qsort(candidates.items,
                       candidates.count,

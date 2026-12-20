@@ -26,6 +26,9 @@ bool selsh_shopt_get(const char *name);
 bool selsh_complete_spec(const char *line, size_t cursor,
                         bool (*emit)(const char *name, void *arg), void *arg);
 
+/* Whether the current programmable completion requested nospace. */
+bool selsh_completion_nospace(void);
+
 /* Custom key binding set by `bind -x`; NULL when unbound. */
 const char * selsh_binding_lookup(int key);
 
