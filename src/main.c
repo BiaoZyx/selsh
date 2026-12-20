@@ -15,6 +15,10 @@
 
 extern char ** environ;
 
+static bool startup_no_rc;
+static bool startup_no_profile;
+static const char * startup_rcfile;
+
 int selsh_init_finished    = 0;
 struct user_str selsh_user = {-1, -1, -1, -1, -1, -1, NULL, NULL, NULL};
 
@@ -54,6 +58,17 @@ static char * read_all(FILE * file) {
         }
         data[len] = '\0';
         return data;
+}
+
+static void run_startup_file(const char * path) {
+        FILE * file = fopen(path, "r");
+        if (file == NULL) return;
+        char * source = read_all(file);
+        fclose(file);
+        if (source != NULL) {
+                (void)selsh_run_string(source);
+                free(source);
+        }
 }
 
 static int run_source(const char * source) {
@@ -285,6 +300,8 @@ static int run_login_files(void) {
         int status = 0;
         const char * home;
 
+        if (startup_no_profile) return 0;
+
         if (access("/etc/profile", R_OK) == 0)
                 status = selsh_run_string(". /etc/profile");
         home = shellvar_get("HOME");
@@ -347,6 +364,21 @@ int main(int argc, char * nullable * nonnull argv) {
                 if (strcmp(arg, "--") == 0) {
                         index++;
                         break;
+                }
+                if (arg[0] == '-' && arg[1] == '-' && arg[2] != '\0') {
+                        if (strcmp(arg, "--norc") == 0) { startup_no_rc = true; continue; }
+                        if (strcmp(arg, "--noprofile") == 0) { startup_no_profile = true; continue; }
+                        if (strcmp(arg, "--login") == 0) { login = true; continue; }
+                        if (strcmp(arg, "--posix") == 0) {
+                                (void)selsh_set_option_by_name("posix", true);
+                                continue;
+                        }
+                        if (strcmp(arg, "--rcfile") == 0 && index + 1 < argc) {
+                                startup_rcfile = argv[++index];
+                                continue;
+                        }
+                        fprintf(stderr, "selsh: %s: invalid option\n", arg);
+                        return 2;
                 }
                 if (arg[0] != '-' && arg[0] != '+') break;
                 if (arg[1] == '\0') break; /* lone "-" is an operand */
@@ -429,6 +461,20 @@ int main(int argc, char * nullable * nonnull argv) {
         selsh_set_interactive(interactive);
 
         if (login) status = run_login_files();
+        if (interactive && !startup_no_rc) {
+                const char * home = shellvar_get("HOME");
+                if (startup_rcfile != NULL) {
+                        run_startup_file(startup_rcfile);
+                } else if (home != NULL) {
+                        size_t len = strlen(home) + strlen("/.selshrc") + 1;
+                        char * path = malloc(len);
+                        if (path != NULL) {
+                                snprintf(path, len, "%s/.selshrc", home);
+                                run_startup_file(path);
+                                free(path);
+                        }
+                }
+        }
 
         if (have_command) {
                 const char * name = remaining > 0 ? operands[0] : "selsh";
