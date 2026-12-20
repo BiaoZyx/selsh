@@ -274,6 +274,8 @@ static int last_status;
 static pid_t shell_pid;
 static pid_t last_background_pid;
 static bool opt_errexit;
+static bool opt_errtrace;
+static bool opt_functrace;
 static bool opt_nounset;
 static bool opt_xtrace;
 static bool opt_noglob;
@@ -350,6 +352,10 @@ static int shell_continue_levels = 1;
 static int shell_loop_depth;
 static int return_context_depth;
 static char * shell_exit_trap;
+enum { TRAP_INVALID = -1, TRAP_DEBUG = -2, TRAP_ERR = -3, TRAP_RETURN = -4 };
+static char * trap_debug;
+static char * trap_err;
+static char * trap_return;
 static char * trap_actions[NSIG];
 static volatile sig_atomic_t trap_pending[NSIG];
 static volatile sig_atomic_t trap_pending_any;
@@ -4236,6 +4242,13 @@ static void trap_handler(int sig) {
         trap_pending_any     = 1;
 }
 
+static void run_special_trap(char * action) {
+        if (action == NULL || action[0] == '\0' || trap_running) return;
+        trap_running = true;
+        (void)selsh_run_string(action);
+        trap_running = false;
+}
+
 static void trap_run_pending(void) {
         if (trap_running || !trap_pending_any) return;
         trap_pending_any = 0;
@@ -4255,6 +4268,11 @@ static void traps_reset_in_child(void) {
         shell_exit_trap =
             NULL; /* child view only; EXIT trap is not inherited */
 
+if (!opt_errtrace) trap_err = NULL;
+if (!opt_functrace) {
+        trap_debug  = NULL;
+        trap_return = NULL;
+}
         for (size_t i = 0; i < sizeof(job_signals) / sizeof(job_signals[0]);
              i++) {
                 if (trap_actions[job_signals[i]] == NULL)
@@ -4269,9 +4287,21 @@ static void traps_reset_in_child(void) {
         }
 }
 
+static char ** trap_slot(int sig) {
+        switch (sig) {
+        case TRAP_DEBUG: return &trap_debug;
+        case TRAP_ERR: return &trap_err;
+        case TRAP_RETURN: return &trap_return;
+        default: return NULL;
+        }
+}
+
 static int signal_spec_number(const char * text) {
-        if (text == NULL) return -1;
+        if (text == NULL) return TRAP_INVALID;
         if (strcmp(text, "EXIT") == 0 || strcmp(text, "0") == 0) return 0;
+        if (strcmp(text, "DEBUG") == 0) return TRAP_DEBUG;
+        if (strcmp(text, "ERR") == 0) return TRAP_ERR;
+        if (strcmp(text, "RETURN") == 0) return TRAP_RETURN;
         if (strncmp(text, "SIG", 3) == 0) text += 3;
         return signal_number(text);
 }
@@ -5429,6 +5459,7 @@ static int builtin_dot(size_t argc, char ** argv) {
 
         return_context_depth++;
         int status = selsh_run_string(source.data);
+        run_special_trap(trap_return);
         return_context_depth--;
         if (shell_return_requested) {
                 status = shell_return_status;
@@ -6586,6 +6617,10 @@ static bool * option_by_flag(char flag) {
                 return &opt_noclobber;
         case 'e':
                 return &opt_errexit;
+        case 'E':
+                return &opt_errtrace;
+        case 'T':
+                return &opt_functrace;
         case 'f':
                 return &opt_noglob;
         case 'H':
@@ -6613,6 +6648,8 @@ static const struct {
 } option_names[] = {
     {"allexport", 'a'},
     {"errexit",   'e'},
+    {"errtrace",  'E'},
+    {"functrace", 'T'},
     {"monitor",   'm'},
     {"noclobber", 'C'},
     {"noexec",    'n'},
@@ -7438,6 +7475,14 @@ static bool trap_action_valid(const char * action) {
 }
 
 static void trap_reset_signal(int sig) {
+        if (sig < 0) {
+                char ** slot = trap_slot(sig);
+                if (slot != NULL) {
+                        free(*slot);
+                        *slot = NULL;
+                }
+                return;
+        }
         if (sig == 0) {
                 free(shell_exit_trap);
                 shell_exit_trap = NULL;
@@ -7455,6 +7500,13 @@ static void trap_reset_signal(int sig) {
 }
 
 static int trap_set_signal(int sig, const char * action) {
+        if (sig < 0) {
+                char ** slot = trap_slot(sig);
+                if (slot == NULL) return 1;
+                free(*slot);
+                *slot = strcmp(action, "-") == 0 ? NULL : shell_strdup(action);
+                return 0;
+        }
         if (sig == 0) {
                 free(shell_exit_trap);
                 shell_exit_trap =
@@ -9636,23 +9688,76 @@ static int run_builtin(char ** argv, size_t argc) {
         if (strcmp(name, "readonly") == 0) return builtin_readonly(argc, argv);
         if (strcmp(name, "kill") == 0) return builtin_kill(argc, argv);
         if (strcmp(name, "trap") == 0) {
-                if (argc == 1) {
-                        for (int sig = 0; sig < NSIG; sig++) {
-                                const char * action = sig == 0
-                                                          ? shell_exit_trap
-                                                          : trap_actions[sig];
-                                if (action == NULL) continue;
-                                printf("trap -- ");
-                                print_shell_quoted(action);
-                                printf(" %s\n",
-                                       sig == 0 ? "EXIT"
-                                                : (signal_name(sig)
-                                                       ? signal_name(sig)
-                                                       : "?"));
-                        }
-                        return 0;
+                bool print_only = false;
+                size_t index    = 1;
+                if (index < argc && strcmp(argv[index], "-p") == 0) {
+                        print_only = true;
+                        index++;
                 }
-                size_t index = 1;
+                if (argc == 1 || print_only) {
+                        int list_status = 0;
+                        if (index >= argc) {
+                                for (int sig = 0; sig < NSIG; sig++) {
+                                        const char * action =
+                                            sig == 0 ? shell_exit_trap
+                                                     : trap_actions[sig];
+                                        if (action == NULL) continue;
+                                        printf("trap -- ");
+                                        print_shell_quoted(action);
+                                        printf(" %s\n",
+                                               sig == 0
+                                                   ? "EXIT"
+                                                   : (signal_name(sig)
+                                                          ? signal_name(sig)
+                                                          : "?"));
+                                }
+                                for (int sig = TRAP_DEBUG; sig >= TRAP_RETURN; sig--) {
+                                        char ** slot = trap_slot(sig);
+                                        if (slot == NULL || *slot == NULL) continue;
+                                        printf("trap -- ");
+                                        print_shell_quoted(*slot);
+                                        printf(" %s\n",
+                                               sig == TRAP_DEBUG
+                                                   ? "DEBUG"
+                                                   : sig == TRAP_ERR ? "ERR"
+                                                                     : "RETURN");
+                                }
+                        } else {
+                                for (; index < argc; index++) {
+                                        int sig = signal_spec_number(argv[index]);
+                                        if (sig == TRAP_INVALID) {
+                                                shell_error("trap: %s: invalid signal",
+                                                            argv[index]);
+                                                list_status = 1;
+                                                continue;
+                                        }
+                                        const char * action = NULL;
+                                        const char * label  = "?";
+                                        if (sig == 0) {
+                                                action = shell_exit_trap;
+                                                label  = "EXIT";
+                                        } else if (sig > 0 && sig < NSIG) {
+                                                action = trap_actions[sig];
+                                                label  = signal_name(sig)
+                                                             ? signal_name(sig)
+                                                             : "?";
+                                        } else {
+                                                char ** slot = trap_slot(sig);
+                                                action = slot == NULL ? NULL : *slot;
+                                                label  = sig == TRAP_DEBUG
+                                                             ? "DEBUG"
+                                                             : sig == TRAP_ERR ? "ERR"
+                                                                               : "RETURN";
+                                        }
+                                        if (action != NULL) {
+                                                printf("trap -- ");
+                                                print_shell_quoted(action);
+                                                printf(" %s\n", label);
+                                        }
+                                }
+                        }
+                        return list_status;
+                }
                 if (strcmp(argv[index], "--") == 0) index++;
                 if (index >= argc) {
                         shell_error("trap: usage: trap [action] condition ...");
@@ -9661,21 +9766,22 @@ static int run_builtin(char ** argv, size_t argc) {
 
                 unsigned long number;
                 bool numeric = parse_unsigned_integer(argv[index], &number);
-                bool single_condition = !numeric && index + 1 == argc &&
-                                        signal_spec_number(argv[index]) >= 0;
+                bool single_condition =
+                    !numeric && index + 1 == argc
+                    && signal_spec_number(argv[index]) != TRAP_INVALID;
                 if (numeric || single_condition) {
-                        int status = 0;
+                        int reset_status = 0;
                         for (size_t i = index; i < argc; i++) {
                                 int sig = signal_spec_number(argv[i]);
-                                if (sig < 0) {
+                                if (sig == TRAP_INVALID) {
                                         shell_error("trap: %s: invalid signal",
                                                     argv[i]);
-                                        status = 1;
+                                        reset_status = 1;
                                         continue;
                                 }
                                 trap_reset_signal(sig);
                         }
-                        return status;
+                        return reset_status;
                 }
 
                 const char * action = argv[index];
@@ -9683,23 +9789,22 @@ static int run_builtin(char ** argv, size_t argc) {
                         shell_error("trap: usage: trap [action] condition ...");
                         return 1;
                 }
-                if (strcmp(action, "-") != 0 && action[0] != '\0' &&
-                    !trap_action_valid(action)) {
+                if (strcmp(action, "-") != 0 && action[0] != '\0'
+                    && !trap_action_valid(action)) {
                         shell_error("trap: %s: invalid action", action);
                         return 1;
                 }
-                int status = 0;
+                int set_status = 0;
                 for (size_t i = index + 1; i < argc; i++) {
                         int sig = signal_spec_number(argv[i]);
-                        if (sig < 0) {
-                                shell_error("trap: %s: invalid signal",
-                                            argv[i]);
-                                status = 1;
+                        if (sig == TRAP_INVALID) {
+                                shell_error("trap: %s: invalid signal", argv[i]);
+                                set_status = 1;
                                 continue;
                         }
-                        if (trap_set_signal(sig, action) != 0) status = 1;
+                        if (trap_set_signal(sig, action) != 0) set_status = 1;
                 }
-                return status;
+                return set_status;
         }
         return 1;
 }
@@ -9744,6 +9849,7 @@ run_function(SHELL_FUNCTION_T * function, size_t argc, char ** argv) {
         shellvar_push_frame();
         return_context_depth++;
         status = selsh_operate(function->body);
+        if (opt_functrace) run_special_trap(trap_return);
         return_context_depth--;
         shellvar_pop_frame();
         if (shell_return_requested) {
@@ -9780,6 +9886,8 @@ static int run_simple(COMMAND_T * command) {
 
         if (simple == NULL) return 0;
         if (opt_noexec) return 0;
+        if (return_context_depth == 0 || opt_functrace)
+                run_special_trap(trap_debug);
         expansion_failed = false;
         capture_count       = 0;
         last_capture_status = 0;
@@ -11086,6 +11194,9 @@ int selsh_operate(COMMAND_T * command) {
                     connector == CONN_AND_AND || connector == CONN_OR_OR)
                         errexit_applies = false;
         }
+        if (status != 0 && errexit_applies && !errexit_exempt &&
+            (return_context_depth == 0 || opt_errtrace))
+                run_special_trap(trap_err);
         if (opt_errexit && errexit_applies && status != 0 &&
             errexit_suppressed == 0 && !errexit_exempt &&
             (command->flags & CMD_INVERT_RETURN) == 0 &&
