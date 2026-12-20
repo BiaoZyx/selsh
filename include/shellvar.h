@@ -31,6 +31,8 @@ bool shellvar_readonly(const char * nonnull name);
 bool shellvar_is_readonly(const char * nonnull name);
 bool shellvar_is_exported(const char * nonnull name);
 bool shellvar_exists(const char * nonnull name);
+bool shellvar_attr(const char * nonnull name, char flag);
+bool shellvar_set_attr(const char * nonnull name, char flag, bool enable);
 
 /* nameref (declare -n) */
 bool shellvar_nameref(const char * nonnull name, bool enable);

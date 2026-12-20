@@ -17,6 +17,9 @@ typedef struct shell_var {
         bool exported;
         bool readonly;
         bool nameref;
+        bool integer_attr;
+        bool lower_attr;
+        bool upper_attr;
         bool is_array;
         bool is_assoc;
         VAR_ELEM_T * elems;
@@ -79,8 +82,11 @@ static SHELL_VAR_T * create_in(SHELL_VAR_T ** list, const char * name) {
         var->value      = NULL;
         var->exported   = false;
         var->readonly   = false;
-        var->nameref    = false;
-        var->is_array   = false;
+        var->nameref      = false;
+        var->integer_attr = false;
+        var->lower_attr   = false;
+        var->upper_attr   = false;
+        var->is_array     = false;
         var->is_assoc   = false;
         var->elems      = NULL;
         var->elem_count = 0;
@@ -183,6 +189,36 @@ bool shellvar_local(const char * name, const char * value) {
         free(var->value);
         var->value = copy;
         return true;
+}
+
+bool shellvar_attr(const char * name, char flag) {
+        SHELL_VAR_T * var = find(name);
+        if (var == NULL) return false;
+        switch (flag) {
+        case 'i': return var->integer_attr;
+        case 'l': return var->lower_attr;
+        case 'u': return var->upper_attr;
+        default: return false;
+        }
+}
+
+bool shellvar_set_attr(const char * name, char flag, bool enable) {
+        if (!name_valid(name)) return false;
+        SHELL_VAR_T * var = find(name);
+        if (var == NULL) var = create_in(&global_vars, name);
+        if (var == NULL) return false;
+        switch (flag) {
+        case 'i': var->integer_attr = enable; return true;
+        case 'l':
+                var->lower_attr = enable;
+                if (enable) var->upper_attr = false;
+                return true;
+        case 'u':
+                var->upper_attr = enable;
+                if (enable) var->lower_attr = false;
+                return true;
+        default: return false;
+        }
 }
 
 const char * shellvar_get(const char * name) {
@@ -670,6 +706,9 @@ static void print_declare_var(SHELL_VAR_T * var) {
         if (var->exported) flags[flag_count++] = 'x';
         if (var->readonly) flags[flag_count++] = 'r';
         if (var->nameref) flags[flag_count++] = 'n';
+        if (var->integer_attr) flags[flag_count++] = 'i';
+        if (var->lower_attr) flags[flag_count++] = 'l';
+        if (var->upper_attr) flags[flag_count++] = 'u';
         if (var->is_array) flags[flag_count++] = var->is_assoc ? 'A' : 'a';
         flags[flag_count] = '\0';
         printf("declare -%s%s %s", flag_count == 0 ? "-" : "", flags, var->name);

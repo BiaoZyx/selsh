@@ -51,17 +51,61 @@ static SHELL_JOB_T * job_by_spec(const char * spec);
 static void job_add_state(pid_t pid, const char * command, bool stopped);
 static void set_pipestatus(const int * statuses, size_t count);
 static void materialize_pipestatus(void);
+static bool arithmetic_value(const char * expression, long long * result);
 static int saved_pipe_statuses[128];
 static size_t saved_pipe_status_count;
 static bool pipestatus_dirty;
 
+static int integer_convert_depth;
+
+static char * convert_attr_value(const char * name, const char * value) {
+        char * result = shell_strdup(value);
+        if (shellvar_attr(name, 'l')) {
+                for (char * p = result; *p; p++)
+                        *p = (char)tolower((unsigned char)*p);
+        } else if (shellvar_attr(name, 'u')) {
+                for (char * p = result; *p; p++)
+                        *p = (char)toupper((unsigned char)*p);
+        }
+        if (shellvar_attr(name, 'i') && integer_convert_depth == 0) {
+                long long number;
+                integer_convert_depth++;
+                bool ok = arithmetic_value(result, &number);
+                integer_convert_depth--;
+                if (!ok) {
+                        free(result);
+                        return NULL;
+                }
+                free(result);
+                char buffer[32];
+                snprintf(buffer, sizeof(buffer), "%lld", number);
+                result = shell_strdup(buffer);
+        }
+        return result;
+}
+
 static int shell_setenv(const char * name, const char * value, int overwrite) {
         (void)overwrite;
+        char * converted = NULL;
+        if (shellvar_attr(name, 'i') || shellvar_attr(name, 'l')
+            || shellvar_attr(name, 'u')) {
+                converted = convert_attr_value(name, value);
+                if (converted == NULL) {
+                        shell_error("%s: %s: arithmetic syntax error", name, value);
+                        return -1;
+                }
+                value = converted;
+        }
         if (shellvar_is_readonly(name)) {
+                free(converted);
                 shell_error("%s: readonly variable", name);
                 return -1;
         }
-        if (!shellvar_set(name, value)) return -1;
+        if (!shellvar_set(name, value)) {
+                free(converted);
+                return -1;
+        }
+        free(converted);
         if (opt_allexport) shellvar_export(name, true);
         return 0;
 }
@@ -4018,8 +4062,16 @@ static bool apply_assignment(const char * rendered) {
                 const char * old = shellvar_get(name);
                 BUF joined;
                 buf_init(&joined);
-                if (old != NULL) buf_append(&joined, old);
-                buf_append(&joined, parts.value);
+                if (shellvar_attr(name, 'i') && old != NULL) {
+                        buf_putc(&joined, '(');
+                        buf_append(&joined, old);
+                        buf_append(&joined, ")+(");
+                        buf_append(&joined, parts.value);
+                        buf_putc(&joined, ')');
+                } else {
+                        if (old != NULL) buf_append(&joined, old);
+                        buf_append(&joined, parts.value);
+                }
                 ok = shell_setenv(name, joined.data, 1) == 0;
                 free(joined.data);
         } else {
@@ -7394,7 +7446,10 @@ static int declare_operands(size_t argc,
                             bool readonly_it,
                             bool array_flag,
                             bool assoc_flag,
-                            bool nameref_flag) {
+                            bool nameref_flag,
+                            bool integer_flag,
+                            bool lower_flag,
+                            bool upper_flag) {
         int status = 0;
         for (; index < argc; index++) {
                 WORD_T * array_word =
@@ -7430,10 +7485,22 @@ static int declare_operands(size_t argc,
                         status = 1;
                         continue;
                 }
-                if (local_scope)
-                        ok = shellvar_local(name, value);
-                else if (value != NULL)
-                        ok = shellvar_set(name, value);
+                if (integer_flag) (void)shellvar_set_attr(name, 'i', true);
+                if (lower_flag) (void)shellvar_set_attr(name, 'l', true);
+                if (upper_flag) (void)shellvar_set_attr(name, 'u', true);
+                if (local_scope) {
+                        char * converted =
+                            value == NULL ? NULL : convert_attr_value(name, value);
+                        if (value != NULL && converted == NULL) {
+                                shell_error("%s: %s: arithmetic syntax error",
+                                            name, value);
+                                ok = false;
+                        } else {
+                                ok = shellvar_local(name, converted);
+                        }
+                        free(converted);
+                } else if (value != NULL)
+                        ok = shell_setenv(name, value, 1) == 0;
                 else if (shellvar_exists(name))
                         ok = true;
                 else
@@ -7460,6 +7527,9 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
         bool array_flag  = false;
         bool assoc_flag  = false;
         bool nameref_flag = false;
+        bool integer_flag = false;
+        bool lower_flag   = false;
+        bool upper_flag   = false;
         size_t index     = 1;
 
         while (index < argc &&
@@ -7491,6 +7561,14 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
                                 nameref_flag = enable;
                                 break;
                         case 'i':
+                                integer_flag = enable;
+                                break;
+                        case 'l':
+                                lower_flag = enable;
+                                break;
+                        case 'u':
+                                upper_flag = enable;
+                                break;
                         case 'f':
                                 break; /* later */
                         default:
@@ -7523,7 +7601,10 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
                                 readonly_it,
                                 array_flag,
                                 assoc_flag,
-                                nameref_flag);
+                                nameref_flag,
+                                integer_flag,
+                                lower_flag,
+                                upper_flag);
 }
 
 static SHOPT_ENTRY_T * shopt_find(const char * name);
