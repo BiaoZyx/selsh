@@ -6819,6 +6819,20 @@ static const char * const shell_builtin_names[] = {
     "disown",   "complete", "compgen", "compopt",
 };
 
+static bool completion_prefix(const char * name, const char * prefix,
+                              size_t prefix_len) {
+        if (option_get(OPT_COMPLETE_FUZZY)) {
+                size_t matched = 0;
+                for (size_t i = 0; name[i] != '\0' && matched < prefix_len; i++) {
+                        if (name[i] == prefix[matched]) matched++;
+                }
+                return matched == prefix_len;
+        }
+        if (option_get(OPT_COMPLETE_CASE) || rl_completion_ignore_case)
+                return strncasecmp(name, prefix, prefix_len) == 0;
+        return strncmp(name, prefix, prefix_len) == 0;
+}
+
 typedef struct completion_spec {
         char *command;
         char *kind; /* function, wordlist, action */
@@ -7067,7 +7081,7 @@ static int complete_parse(size_t argc, char **argv, bool compgen_mode) {
                         char *save = NULL;
                         for (char *word = strtok_r(copy, ifs_value(), &save); word != NULL;
                              word = strtok_r(NULL, ifs_value(), &save))
-                                if (strncmp(word, prefix, strlen(prefix)) == 0)
+                                if (completion_prefix(word, prefix, strlen(prefix)))
                                         argv_push(&generated, shell_strdup(word));
                         free(copy);
                 }
@@ -7158,6 +7172,8 @@ static bool completion_collect_cb(const char *key, const char *value, void *arg)
         return true;
 }
 
+
+
 bool selsh_complete_spec(const char *line, size_t cursor,
                         bool (*emit)(const char *name, void *arg), void *arg) {
         ARGV words = {0};
@@ -7185,7 +7201,7 @@ bool selsh_complete_spec(const char *line, size_t cursor,
                 const char *ifs = ifs_value();
                 for (char *word = strtok_r(copy, ifs, &save); word != NULL;
                      word = strtok_r(NULL, ifs, &save)) {
-                        if (strncmp(word, current, strlen(current)) == 0)
+                        if (completion_prefix(word, current, strlen(current)))
                                 argv_push(&candidates, shell_strdup(word));
                 }
                 free(copy);
@@ -11216,12 +11232,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
         return 1;
 }
 
-static bool completion_prefix(const char * name, const char * prefix,
-                              size_t prefix_len) {
-        return rl_completion_ignore_case
-                   ? strncasecmp(name, prefix, prefix_len) == 0
-                   : strncmp(name, prefix, prefix_len) == 0;
-}
+
 
 void selsh_complete_command(const char * prefix,
                            bool (*emit)(const char * name, void * arg),

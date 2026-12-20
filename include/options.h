@@ -11,6 +11,8 @@ typedef enum option_id {
         OPT_COMPLETE_PATH,
         OPT_COMPLETE_VAR,
         OPT_COMPLETE_MENU,
+        OPT_COMPLETE_FUZZY,
+        OPT_COMPLETE_CASE,
         OPT_AUTOSUGGEST,
         OPT_AUTOSUGGEST_HISTORY,
         OPT_HIGHLIGHT,

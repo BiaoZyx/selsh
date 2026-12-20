@@ -594,6 +594,20 @@ static char * expand_tilde_path(const char * path) {
         return result;
 }
 
+static bool completion_matches(const char * name, const char * prefix) {
+        size_t prefix_len = strlen(prefix);
+        if (option_get(OPT_COMPLETE_FUZZY)) {
+                size_t matched = 0;
+                for (size_t i = 0; name[i] != '\0' && matched < prefix_len; i++) {
+                        if (name[i] == prefix[matched]) matched++;
+                }
+                return matched == prefix_len;
+        }
+        if (option_get(OPT_COMPLETE_CASE) || selsh_rl_completion_ignore_case())
+                return strncasecmp(name, prefix, prefix_len) == 0;
+        return strncmp(name, prefix, prefix_len) == 0;
+}
+
 static void complete_path(const char * prefix, CANDIDATES * candidates) {
         const char * slash = strrchr(prefix, '/');
         char * dir;
@@ -624,11 +638,7 @@ static void complete_path(const char * prefix, CANDIDATES * candidates) {
                 if (strcmp(entry->d_name, ".") == 0 ||
                     strcmp(entry->d_name, "..") == 0)
                         continue;
-                if ((selsh_rl_completion_ignore_case()
-                         ? strncasecmp(entry->d_name, base, base_len)
-                         : strncmp(entry->d_name, base, base_len))
-                    != 0)
-                        continue;
+                if (!completion_matches(entry->d_name, base)) continue;
                 size_t total     = strlen(dir) + strlen(entry->d_name) + 2;
                 char * candidate = malloc(total);
                 char * full =
@@ -668,11 +678,7 @@ var_complete_callback(const char * name, const char * value, void * arg) {
         size_t len           = strlen(name);
 
         (void)value;
-        if (len == 0
-            || (selsh_rl_completion_ignore_case()
-                    ? strncasecmp(name, ctx->prefix, strlen(ctx->prefix))
-                    : strncmp(name, ctx->prefix, strlen(ctx->prefix)))
-                   != 0)
+        if (len == 0 || !completion_matches(name, ctx->prefix))
                 return true;
         size_t total     = len + 4;
         char * candidate = malloc(total);
