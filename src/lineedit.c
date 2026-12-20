@@ -412,11 +412,23 @@ static size_t prompt_last_width(const char * prompt) {
         while (*p != '\0') {
                 if (*p == 27) {
                         p++;
-                        if (*p == '[') {
+                        if (*p == '[') { /* CSI */
                                 p++;
                                 while (*p != '\0' && !(*p >= '@' && *p <= '~'))
                                         p++;
                                 if (*p != '\0') p++;
+                        } else if (*p == ']') { /* OSC, terminated by BEL or ST */
+                                p++;
+                                while (*p != '\0' && *p != 7) {
+                                        if (*p == 27 && p[1] == '\\') {
+                                                p += 2;
+                                                break;
+                                        }
+                                        p++;
+                                }
+                                if (*p == 7) p++;
+                        } else if (*p != '\0') {
+                                p++;
                         }
                         continue;
                 }
@@ -729,7 +741,8 @@ static void complete(EDIT * edit) {
                 if (option_get(OPT_COMPLETE_COMMAND))
                         selsh_complete_command(
                             prefix, candidate_emit, &candidates);
-        } else if (selsh_complete_spec(edit->data, edit->pos, candidate_emit,
+        } else if (selsh_shopt_get("progcomp") &&
+                   selsh_complete_spec(edit->data, edit->pos, candidate_emit,
                                       &candidates)) {
                 /* programmable completion handled it */
         } else if (option_get(OPT_COMPLETE_PATH)) {
