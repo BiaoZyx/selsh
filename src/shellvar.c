@@ -700,6 +700,40 @@ static void print_quoted(const char * value) {
         putchar('\'');
 }
 
+static void print_declare_quoted(const char * value) {
+        bool control = false;
+        for (const char * p = value; *p != '\0'; p++) {
+                unsigned char c = (unsigned char)*p;
+                if (c < 32 || c == 127) control = true;
+        }
+        if (control) {
+                fputs("$'", stdout);
+                for (const char * p = value; *p != '\0'; p++) {
+                        unsigned char c = (unsigned char)*p;
+                        switch (c) {
+                        case '\n': fputs("\\n", stdout); break;
+                        case '\t': fputs("\\t", stdout); break;
+                        case '\r': fputs("\\r", stdout); break;
+                        case '\\': fputs("\\\\", stdout); break;
+                        case '\'': fputs("\\'", stdout); break;
+                        default:
+                                if (c < 32 || c == 127) printf("\\%03o", c);
+                                else putchar(c);
+                                break;
+                        }
+                }
+                putchar('\'');
+        } else {
+                putchar('"');
+                for (const char * p = value; *p != '\0'; p++) {
+                        if (*p == '"' || *p == '\\' || *p == '$' || *p == '`')
+                                putchar('\\');
+                        putchar(*p);
+                }
+                putchar('"');
+        }
+}
+
 static void print_declare_var(SHELL_VAR_T * var) {
         char flags[8];
         size_t flag_count = 0;
@@ -715,18 +749,15 @@ static void print_declare_var(SHELL_VAR_T * var) {
         if (var->is_array) {
                 fputs("=(", stdout);
                 for (size_t i = 0; i < var->elem_count; i++) {
-                        printf("[%s]=\"%s\" ", var->elems[i].key,
-                               var->elems[i].value == NULL ? "" : var->elems[i].value);
+                        if (i != 0) putchar(' ');
+                        printf("[%s]=", var->elems[i].key);
+                        print_declare_quoted(
+                            var->elems[i].value == NULL ? "" : var->elems[i].value);
                 }
                 fputs(")", stdout);
         } else if (var->value != NULL) {
-                fputs("=\"", stdout);
-                for (const char * p = var->value; *p != '\0'; p++) {
-                        if (*p == '"' || *p == '\\' || *p == '$' || *p == '`')
-                                putchar('\\');
-                        putchar(*p);
-                }
-                putchar('"');
+                putchar('=');
+                print_declare_quoted(var->value);
         }
         putchar('\n');
 }

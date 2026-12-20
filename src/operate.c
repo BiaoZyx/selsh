@@ -998,6 +998,7 @@ static bool arith_match_not_followed(ARITH * arith, char op, char not_after) {
 static long long arith_expression(ARITH * arith);
 
 static int arith_eval_depth;
+static bool arith_assignment_failed;
 
 static long long arith_var_value(const char * name) {
         char scratch[1024];
@@ -1134,11 +1135,15 @@ static long long arith_primary(ARITH * arith) {
                 char * name = shell_strndup(start, len);
                 value       = arith_var_value(name);
                 if (arith_match(arith, "++")) {
-                        if (arith->noeval == 0 && !arith_var_set(name, value + 1))
-                                arith->error = true;
+                        if (arith->noeval == 0 && !arith_var_set(name, value + 1)) {
+                                arith->error           = true;
+                                arith_assignment_failed = true;
+                        }
                 } else if (arith_match(arith, "--")) {
-                        if (arith->noeval == 0 && !arith_var_set(name, value - 1))
-                                arith->error = true;
+                        if (arith->noeval == 0 && !arith_var_set(name, value - 1)) {
+                                arith->error           = true;
+                                arith_assignment_failed = true;
+                        }
                 }
                 free(name);
                 return value;
@@ -1159,8 +1164,10 @@ static long long arith_unary(ARITH * arith) {
                 }
                 char * name     = shell_strndup(start, len);
                 long long value = arith_var_value(name) + (increment ? 1 : -1);
-                if (arith->noeval == 0 && !arith_var_set(name, value))
-                        arith->error = true;
+                if (arith->noeval == 0 && !arith_var_set(name, value)) {
+                        arith->error           = true;
+                        arith_assignment_failed = true;
+                }
                 free(name);
                 return value;
         }
@@ -1418,8 +1425,10 @@ static long long arith_assignment(ARITH * arith) {
                                 result = right;
                                 break;
                         }
-                        if (arith->noeval == 0 && !arith_var_set(name, result))
-                                arith->error = true;
+                        if (arith->noeval == 0 && !arith_var_set(name, result)) {
+                                arith->error           = true;
+                                arith_assignment_failed = true;
+                        }
                         free(name);
                         return result;
                 }
@@ -1469,9 +1478,12 @@ static void append_arithmetic(BUF * out, const char * expression) {
         long long result = 0;
         char number[32];
 
+        arith_assignment_failed = false;
         if (!arithmetic_value(expression, &result)) {
                 arith_expansion_failed = true;
-                shell_error("invalid arithmetic expression: %s", expression);
+                if (!arith_assignment_failed)
+                        shell_error("invalid arithmetic expression: %s", expression);
+                arith_assignment_failed = false;
                 if (!arith_error_nonfatal && !shell_interactive && !shell_exit_requested) {
                         shell_exit_requested = true;
                         shell_exit_status    = 2;
@@ -4017,7 +4029,8 @@ static bool redir_apply_one(REDIR_T * redir,
         }
         if (redir->redirectee.path != NULL) {
                 bool heredoc = redir->instruction == REDIR_READ_UNTIL ||
-                               redir->instruction == REDIR_DEBLANK_READ;
+                               redir->instruction == REDIR_DEBLANK_READ ||
+                               redir->instruction == REDIR_READ_STRING;
                 if (heredoc) {
                         argument = render_word(redir->redirectee.path);
                 } else {
