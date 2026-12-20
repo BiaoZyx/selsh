@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # POSIX differential corpus. Cases are kept only if busybox ash, dash and yash
-# all agree with evil-shell. Usage: tests/posix.sh [reference-shell]
+# all agree with selsh. Usage: tests/posix.sh [reference-shell]
 set -u
-ES="$(cd "$(dirname "$0")/.." && pwd)/build/evil-shell"
+ES="$(cd "$(dirname "$0")/.." && pwd)/build/selsh"
 REF=${1:-/bin/sh}
 cases=(
     'echo hello'
@@ -101,7 +101,7 @@ for c in "${cases[@]}"; do
   o2=$(cd "$d" && timeout 5 "$ES" -c "$c" 2>/dev/null); r2=$?
   if [[ "$o1" != "$o2" || "$r1" != "$r2" ]]; then
     fail=$((fail+1))
-    printf 'DIFF: %q\n  %s: rc=%s out=%q\n  evil: rc=%s out=%q\n' "$c" "$REF" "$r1" "$o1" "$r2" "$o2"
+    printf 'DIFF: %q\n  %s: rc=%s out=%q\n  selsh: rc=%s out=%q\n' "$c" "$REF" "$r1" "$o1" "$r2" "$o2"
   fi
   rm -rf "$d"
 done

@@ -2,11 +2,11 @@ CompileFlags:
   CompilationDatabase: none
   Add:
     - -std=c23
-    - -I/home/xue/Project/other_git/Evil-Shell
-    - -I/home/xue/Project/other_git/Evil-Shell/include
-    - -I/home/xue/Project/other_git/Evil-Shell/src
-    - -I/home/xue/Project/other_git/Evil-Shell/libs
-    - -I/home/xue/Project/other_git/Evil-Shell/build
-    - -I/home/xue/Project/other_git/Evil-Shell/scripts
-    - -I/home/xue/Project/other_git/Evil-Shell/tests
-    - -I/home/xue/Project/other_git/Evil-Shell/utils
+    - -I/home/xue/Project/other_git/Selsh
+    - -I/home/xue/Project/other_git/Selsh/include
+    - -I/home/xue/Project/other_git/Selsh/src
+    - -I/home/xue/Project/other_git/Selsh/libs
+    - -I/home/xue/Project/other_git/Selsh/build
+    - -I/home/xue/Project/other_git/Selsh/scripts
+    - -I/home/xue/Project/other_git/Selsh/tests
+    - -I/home/xue/Project/other_git/Selsh/utils

@@ -1,7 +1,7 @@
 /* vim: set ft=c ts=8 sw=8 sts=8 et: */
 #include "parse_main.h"
 #include "alias.h"
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 #include "parse_word.h"
 #include <string.h>
 
@@ -342,7 +342,7 @@ static void scan_word_raw(INPUT * nonnull in) {
                                 in->cursor += 2;
                                 continue;
                         }
-                        if (c == '(' && evil_shopt_get("extglob")
+                        if (c == '(' && selsh_shopt_get("extglob")
                             && in->cursor > in->source
                             && strchr("@?*+!", in->cursor[-1]) != NULL) {
                                 scan_paren_group_raw(in);

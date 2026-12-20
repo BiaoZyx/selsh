@@ -1,6 +1,6 @@
 /* vim: set ts=8 sw=8 nu rnu sts=8 et: */
-// Evil shell 哈希操作
-#include "evilgeneral.h"
+// Selsh 哈希操作
+#include "selshgeneral.h"
 
 #include "hash.h"
 #include "memm.h"

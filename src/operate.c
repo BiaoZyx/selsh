@@ -1,5 +1,5 @@
-/* Basic shell evaluator for the existing Evil-Shell command AST. */
-#include "evilgeneral.h"
+/* Basic shell evaluator for the existing Selsh command AST. */
+#include "selshgeneral.h"
 
 #include "alias.h"
 #include "lineedit.h"
@@ -103,7 +103,7 @@ static char * shell_strndup(const char * string, size_t len) {
 static void shell_error(const char * format, ...) {
         va_list args;
 
-        fputs("evil-shell: ", stderr);
+        fputs("selsh: ", stderr);
         va_start(args, format);
         vfprintf(stderr, format, args);
         va_end(args);
@@ -249,10 +249,10 @@ static bool opt_braceexpand = true;
 static bool shell_interactive;
 static int bash_subshell_level;
 
-void evil_shell_set_interactive(bool value) {
+void selsh_set_interactive(bool value) {
         shell_interactive = value;
 }
-bool evil_shell_is_interactive(void) {
+bool selsh_is_interactive(void) {
         return shell_interactive;
 }
 
@@ -318,7 +318,7 @@ static void trap_run_pending(void);
 static void traps_reset_in_child(void);
 static char * shell_positional[256];
 static size_t shell_positional_count;
-static const char * shell_arg0 = "evil-shell";
+static const char * shell_arg0 = "selsh";
 
 typedef struct shell_function {
         char * name;
@@ -356,7 +356,7 @@ static bool job_control_on(void) {
         return job_control_active && opt_monitor && !job_handoff_suppressed;
 }
 
-void evil_shell_init_interactive(void) {
+void selsh_init_interactive(void) {
         if (job_terminal != -1 || !isatty(STDIN_FILENO)) return;
         job_terminal = STDIN_FILENO;
         shell_pgid   = getpgrp();
@@ -513,8 +513,8 @@ if (strcmp(name, "BASHOPTS") == 0) {
         }
         return scratch;
 }
-if (strcmp(name, "SHELLOPTS") == 0)
-        return shellopts_value(scratch, cap);
+        if (strcmp(name, "SHELLOPTS") == 0)
+                return shellopts_value(scratch, cap);
         if (strcmp(name, "RANDOM") == 0) {
                 snprintf(scratch, cap, "%lu", next_random());
                 return scratch;
@@ -837,7 +837,7 @@ static char * capture_command(COMMAND_T * command) {
                 close(pipe_fds[0]);
                 if (dup2(pipe_fds[1], STDOUT_FILENO) == -1) _exit(127);
                 close(pipe_fds[1]);
-                status = evil_operate(command);
+                status = selsh_operate(command);
                 fflush(NULL);
                 _exit(status);
         }
@@ -1484,7 +1484,7 @@ static char * make_procsub(COMMAND_T * cmd, bool input) {
                 }
                 close(fds[0]);
                 close(fds[1]);
-                int status = cmd == NULL ? 0 : evil_operate(cmd);
+                int status = cmd == NULL ? 0 : selsh_operate(cmd);
                 fflush(NULL);
                 _exit(status);
         }
@@ -1699,7 +1699,7 @@ static char * render_word(const WORD_T * word) {
                                         break;
                                 }
                                 case 'P':
-                                        result = evil_expand_prompt(text);
+                                        result = selsh_expand_prompt(text);
                                         break;
                                 case 'E': {
                                         BUF decoded;
@@ -4092,7 +4092,7 @@ static void trap_run_pending(void) {
                 if (!trap_pending[sig]) continue;
                 trap_pending[sig] = 0;
                 if (trap_actions[sig] != NULL && trap_actions[sig][0] != '\0')
-                        (void)evil_shell_run_string(trap_actions[sig]);
+                        (void)selsh_run_string(trap_actions[sig]);
         }
         trap_running = false;
 }
@@ -4609,7 +4609,7 @@ static int builtin_read(size_t argc, char ** argv) {
         bool hit_delimiter = false;
         bool editor_mode   = use_editor && isatty(fd) && !have_timeout;
         if (editor_mode) {
-                char * edited = evil_readline_initial(
+                char * edited = selsh_readline_initial(
                     prompt == NULL ? "" : prompt,
                     initial_text == NULL ? "" : initial_text);
                 if (edited == NULL) {
@@ -5276,7 +5276,7 @@ static int builtin_dot(size_t argc, char ** argv) {
         }
 
         return_context_depth++;
-        int status = evil_shell_run_string(source.data);
+        int status = selsh_run_string(source.data);
         return_context_depth--;
         if (shell_return_requested) {
                 status = shell_return_status;
@@ -6479,14 +6479,14 @@ static const struct {
 
 static void shell_option_set(const char * name, bool enable);
 
-bool evil_shell_set_option_by_flag(char flag, bool enable) {
+bool selsh_set_option_by_flag(char flag, bool enable) {
         bool * value = option_by_flag(flag);
         if (value == NULL) return false;
         *value = enable;
         return true;
 }
 
-bool evil_shell_set_option_by_name(const char * name, bool enable) {
+bool selsh_set_option_by_name(const char * name, bool enable) {
         if (option_value(name) == NULL) return false;
         shell_option_set(name, enable);
         return true;
@@ -6709,7 +6709,7 @@ static void compgen_action(const char *action, const char *prefix, ARGV *out) {
         COMPGEN_CTX ctx = {.prefix = prefix, .prefix_len = strlen(prefix), .out = out};
 
         if (strcmp(action, "command") == 0) {
-                evil_complete_command(prefix, compgen_command_emit, &ctx);
+                selsh_complete_command(prefix, compgen_command_emit, &ctx);
         } else if (strcmp(action, "builtin") == 0) {
                 for (size_t i = 0; i < sizeof(shell_builtin_names) / sizeof(shell_builtin_names[0]); i++)
                         if (strncmp(shell_builtin_names[i], prefix, ctx.prefix_len) == 0)
@@ -6914,7 +6914,7 @@ static bool completion_collect_cb(const char *key, const char *value, void *arg)
         return true;
 }
 
-bool evil_complete_spec(const char *line, size_t cursor,
+bool selsh_complete_spec(const char *line, size_t cursor,
                         bool (*emit)(const char *name, void *arg), void *arg) {
         ARGV words = {0};
         ARGV candidates = {0};
@@ -6974,7 +6974,7 @@ bool evil_complete_spec(const char *line, size_t cursor,
                         buf_append(&call, quoted);
                         free(quoted);
                 }
-                (void)evil_shell_run_string(call.data);
+                (void)selsh_run_string(call.data);
                 free(call.data);
                 memcpy(shell_positional, saved_positional, sizeof(saved_positional));
                 shell_positional_count = saved_count;
@@ -7078,7 +7078,7 @@ static long history_spec_index(const char * spec, long count, long fallback) {
         }
         size_t prefix_len = strlen(spec);
         for (long i = count - 1; i >= 0; i--) {
-                const char * entry = evil_history_at((size_t)i);
+                const char * entry = selsh_history_at((size_t)i);
                 if (entry != NULL && strncmp(entry, spec, prefix_len) == 0)
                         return i;
         }
@@ -7151,7 +7151,7 @@ static int builtin_fc(size_t argc, char ** argv) {
         if (index < argc) first_spec = argv[index++];
         if (index < argc) last_spec = argv[index++];
 
-        long count = (long)evil_history_count();
+        long count = (long)selsh_history_count();
         if (count == 0) {
                 shell_error("fc: no history");
                 return 1;
@@ -7175,17 +7175,17 @@ static int builtin_fc(size_t argc, char ** argv) {
                 for (long step = 0; step <= last - first; step++) {
                         long i = reverse ? last - step : first + step;
                         if (no_numbers)
-                                printf("\t%s\n", evil_history_at((size_t)i));
+                                printf("\t%s\n", selsh_history_at((size_t)i));
                         else
                                 printf("%ld\t%s\n",
                                        i + 1,
-                                       evil_history_at((size_t)i));
+                                       selsh_history_at((size_t)i));
                 }
                 return 0;
         }
 
         if (substitute) {
-                const char * command = evil_history_at((size_t)last);
+                const char * command = selsh_history_at((size_t)last);
                 char * result;
                 if (substitution != NULL) {
                         const char * equals = strchr(substitution, '=');
@@ -7196,8 +7196,8 @@ static int builtin_fc(size_t argc, char ** argv) {
                 } else {
                         result = shell_strdup(command);
                 }
-                int status = evil_shell_run_string(result);
-                evil_history_push(result);
+                int status = selsh_run_string(result);
+                selsh_history_push(result);
                 free(result);
                 return status;
         }
@@ -7207,13 +7207,13 @@ static int builtin_fc(size_t argc, char ** argv) {
         if (editor_name == NULL) editor_name = shellvar_get("EDITOR");
         if (editor_name == NULL) editor_name = "ed";
         if (strcmp(editor_name, "-") == 0) {
-                const char * command = evil_history_at((size_t)last);
-                int status           = evil_shell_run_string(command);
-                evil_history_push(command);
+                const char * command = selsh_history_at((size_t)last);
+                int status           = selsh_run_string(command);
+                selsh_history_push(command);
                 return status;
         }
 
-        char template[] = "/tmp/evil-fc-XXXXXX";
+        char template[] = "/tmp/selsh-fc-XXXXXX";
         int fd          = mkstemp(template);
         if (fd == -1) {
                 shell_error("fc: mkstemp: %s", strerror(errno));
@@ -7226,7 +7226,7 @@ static int builtin_fc(size_t argc, char ** argv) {
                 return 1;
         }
         for (long i = first; i <= last; i++)
-                fprintf(file, "%s\n", evil_history_at((size_t)i));
+                fprintf(file, "%s\n", selsh_history_at((size_t)i));
         fflush(file);
 
         size_t command_len = strlen(editor_name) + strlen(template) + 2;
@@ -7245,8 +7245,8 @@ static int builtin_fc(size_t argc, char ** argv) {
         while ((len = getline(&line, &cap, file)) != -1) {
                 if (len > 0 && line[len - 1] == '\n') line[--len] = '\0';
                 if (len == 0) continue;
-                status = evil_shell_run_string(line);
-                evil_history_push(line);
+                status = selsh_run_string(line);
+                selsh_history_push(line);
         }
         free(line);
         fclose(file);
@@ -7497,7 +7497,7 @@ static int builtin_declare(size_t argc, char ** argv, bool is_local) {
 
 static SHOPT_ENTRY_T * shopt_find(const char * name);
 
-bool evil_shopt_get(const char * name) {
+bool selsh_shopt_get(const char * name) {
         SHOPT_ENTRY_T * entry = shopt_find(name);
         return entry != NULL && *entry->value;
 }
@@ -7664,7 +7664,7 @@ static void append_working_directory(BUF * out, bool basename_only) {
         }
 }
 
-char * evil_expand_prompt(const char * text) {
+char * selsh_expand_prompt(const char * text) {
         BUF decoded;
         char * expanded;
 
@@ -7695,7 +7695,7 @@ char * evil_expand_prompt(const char * text) {
                         append_working_directory(&decoded, true);
                         break;
                 case 's':
-                        buf_append(&decoded, "evil-shell");
+                        buf_append(&decoded, "selsh");
                         break;
                 case 'v':
                         buf_append(&decoded, "0.1");
@@ -7735,13 +7735,13 @@ char * evil_expand_prompt(const char * text) {
                 }
                 case '!': {
                         char number[32];
-                        snprintf(number, sizeof(number), "%zu", evil_history_count());
+                        snprintf(number, sizeof(number), "%zu", selsh_history_count());
                         buf_append(&decoded, number);
                         break;
                 }
                 case '#': {
                         char number[32];
-                        snprintf(number, sizeof(number), "%zu", evil_history_count() + 1);
+                        snprintf(number, sizeof(number), "%zu", selsh_history_count() + 1);
                         buf_append(&decoded, number);
                         break;
                 }
@@ -7847,15 +7847,15 @@ static char * history_default_file(void) {
         if (file != NULL && file[0] != '\0') return shell_strdup(file);
         const char * home = shellvar_get("HOME");
         if (home == NULL) return NULL;
-        size_t len  = strlen(home) + strlen("/.evil_history") + 1;
+        size_t len  = strlen(home) + strlen("/.selsh_history") + 1;
         char * path = mem_alloc(len);
-        snprintf(path, len, "%s/.evil_history", home);
+        snprintf(path, len, "%s/.selsh_history", home);
         return path;
 }
 
 static void history_list(size_t start, size_t end) {
         for (size_t i = start; i < end; i++) {
-                const char * line = evil_history_at(i);
+                const char * line = selsh_history_at(i);
                 if (line != NULL) printf("%5zu  %s\n", i + 1, line);
         }
 }
@@ -7871,7 +7871,7 @@ static char * history_join_args(size_t argc, char ** argv, size_t index) {
 }
 
 static int builtin_history(size_t argc, char ** argv) {
-        size_t count = evil_history_count();
+        size_t count = selsh_history_count();
 
         if (argc == 1) {
                 history_list(0, count);
@@ -7905,7 +7905,7 @@ static int builtin_history(size_t argc, char ** argv) {
                         }
                         switch (*o) {
                         case 'c':
-                                evil_history_clear();
+                                selsh_history_clear();
                                 break;
                         case 'a':
                                 break; /* already appended on accept */
@@ -7921,10 +7921,10 @@ static int builtin_history(size_t argc, char ** argv) {
                                 long offset = strtol(value, NULL, 10);
                                 long index =
                                     offset < 0
-                                        ? (long)evil_history_count() + offset
+                                        ? (long)selsh_history_count() + offset
                                         : offset - 1;
                                 if (index < 0 ||
-                                    !evil_history_delete((size_t)index)) {
+                                    !selsh_history_delete((size_t)index)) {
                                         shell_error("history: %s: history "
                                                     "position out of range",
                                                     value);
@@ -7937,7 +7937,7 @@ static int builtin_history(size_t argc, char ** argv) {
                                                   ? shell_strdup(value)
                                                   : history_default_file();
                                 if (path != NULL) {
-                                        (void)evil_history_read_file(path);
+                                        (void)selsh_history_read_file(path);
                                         free(path);
                                 }
                                 break;
@@ -7947,7 +7947,7 @@ static int builtin_history(size_t argc, char ** argv) {
                                                   ? shell_strdup(value)
                                                   : history_default_file();
                                 if (path != NULL) {
-                                        evil_history_write_file(path);
+                                        selsh_history_write_file(path);
                                         free(path);
                                 }
                                 break;
@@ -7955,7 +7955,7 @@ static int builtin_history(size_t argc, char ** argv) {
                         case 's': {
                                 char * line =
                                     history_join_args(argc, argv, i + 1);
-                                evil_history_push(line);
+                                selsh_history_push(line);
                                 free(line);
                                 return 0;
                         }
@@ -8155,7 +8155,7 @@ typedef struct key_binding {
 
 static KEY_BINDING_T * key_bindings;
 
-const char * evil_binding_lookup(int key) {
+const char * selsh_binding_lookup(int key) {
         for (KEY_BINDING_T * binding = key_bindings; binding != NULL;
              binding                 = binding->next) {
                 if (binding->key == key) return binding->command;
@@ -8387,7 +8387,7 @@ static int builtin_mapfile(size_t argc, char ** argv) {
                         char *quoted = shell_quote_string(line);
                         buf_append(&call, quoted);
                         free(quoted);
-                        (void)evil_shell_run_string(call.data);
+                        (void)selsh_run_string(call.data);
                         free(call.data);
                 }
         }
@@ -9347,7 +9347,7 @@ static int run_builtin(char ** argv, size_t argc) {
                         if (i > 1) buf_putc(&source, ' ');
                         buf_append(&source, argv[i]);
                 }
-                status = evil_shell_run_string(source.data);
+                status = selsh_run_string(source.data);
                 free(source.data);
                 return status;
         }
@@ -9562,7 +9562,7 @@ run_function(SHELL_FUNCTION_T * function, size_t argc, char ** argv) {
         shell_return_status    = last_status;
         shellvar_push_frame();
         return_context_depth++;
-        status = evil_operate(function->body);
+        status = selsh_operate(function->body);
         return_context_depth--;
         shellvar_pop_frame();
         if (shell_return_requested) {
@@ -9853,7 +9853,7 @@ static int run_pipeline(COMMAND_T * command) {
                          &merge_stderr);
         if (count == 0) return 0;
         if (count == 1) {
-                int single = evil_operate(stages[0]);
+                int single = selsh_operate(stages[0]);
                 set_pipestatus(&single, 1);
                 return single;
         }
@@ -9900,7 +9900,7 @@ static int run_pipeline(COMMAND_T * command) {
                                 close(pipes[j][0]);
                                 close(pipes[j][1]);
                         }
-                        status = evil_operate(stages[i]);
+                        status = selsh_operate(stages[i]);
                         fflush(NULL);
                         _exit(status);
                 }
@@ -9956,7 +9956,7 @@ static int run_pipeline(COMMAND_T * command) {
                 if (dup2(pipes[count - 2][0], STDIN_FILENO) == -1) {
                         status = 1;
                 } else {
-                        status = evil_operate(stages[count - 1]);
+                        status = selsh_operate(stages[count - 1]);
                 }
                 close(pipes[count - 2][0]);
                 if (saved_stdin >= 0) {
@@ -10019,7 +10019,7 @@ static int run_case(COMMAND_T * command) {
                         }
                 }
                 if (!matched) continue;
-                status = evil_operate(clause->action);
+                status = selsh_operate(clause->action);
                 if ((clause->flags & CASEPAT_FALLTHROUGH) != 0) {
                         fallthrough = true; /* ;& */
                 } else if ((clause->flags & CASEPAT_TESTNEXT) != 0) {
@@ -10052,7 +10052,7 @@ static int run_for(COMMAND_T * command) {
         if (!for_cmd->has_in_list) {
                 for (size_t i = 0; i < shell_positional_count; i++) {
                         shell_setenv(for_cmd->var_name, shell_positional[i], 1);
-                        status = evil_operate(for_cmd->body);
+                        status = selsh_operate(for_cmd->body);
                         if (shell_continue_requested) {
                                 if (--shell_continue_levels > 0) break;
                                 shell_continue_requested = false;
@@ -10076,7 +10076,7 @@ static int run_for(COMMAND_T * command) {
                         for (size_t i = 0; i < fields.len; i++) {
                                 shell_setenv(
                                     for_cmd->var_name, fields.items[i], 1);
-                                status = evil_operate(for_cmd->body);
+                                status = selsh_operate(for_cmd->body);
                                 if (shell_continue_requested) {
                                         if (--shell_continue_levels > 0) {
                                                 argv_free(&fields);
@@ -10122,7 +10122,7 @@ static int run_while(COMMAND_T * command, bool until) {
         shell_loop_depth++;
         while (!shell_exit_requested && !shell_return_requested) {
                 errexit_suppressed++;
-                int condition = evil_operate(while_cmd->condition);
+                int condition = selsh_operate(while_cmd->condition);
                 errexit_suppressed--;
                 if (shell_continue_requested) {
                         if (--shell_continue_levels > 0) break;
@@ -10137,7 +10137,7 @@ static int run_while(COMMAND_T * command, bool until) {
                         break;
                 }
                 if ((condition == 0) == until) break;
-                status = evil_operate(while_cmd->body);
+                status = selsh_operate(while_cmd->body);
                 if (shell_continue_requested) {
                         if (--shell_continue_levels > 0) break;
                         shell_continue_requested = false;
@@ -10512,7 +10512,7 @@ static int run_select(COMMAND_T * command) {
                         shell_setenv(select_cmd->var_name, line, 1);
                 free(line);
 
-                status = evil_operate(select_cmd->body);
+                status = selsh_operate(select_cmd->body);
                 if (shell_continue_requested) {
                         if (--shell_continue_levels > 0)
                                 break;
@@ -10576,7 +10576,7 @@ static int run_coproc(COMMAND_T *command) {
                 if (in_fds[1] > 2) close(in_fds[1]);
                 if (out_fds[0] > 2) close(out_fds[0]);
                 if (out_fds[1] > 2) close(out_fds[1]);
-                int status = evil_operate(cop->body);
+                int status = selsh_operate(cop->body);
                 fflush(NULL);
                 _exit(status);
         }
@@ -10606,30 +10606,30 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                         return run_pipeline(command);
                 case CONN_AND_AND: {
                         errexit_suppressed++;
-                        int left = evil_operate(connection->left);
+                        int left = selsh_operate(connection->left);
                         errexit_suppressed--;
                         if (left != 0 || shell_exit_requested ||
                             shell_return_requested) {
                                 *errexit_exempt = true;
                                 return left;
                         }
-                        return evil_operate(connection->right);
+                        return selsh_operate(connection->right);
                 }
                 case CONN_OR_OR: {
                         errexit_suppressed++;
-                        int left = evil_operate(connection->left);
+                        int left = selsh_operate(connection->left);
                         errexit_suppressed--;
                         if (left == 0 || shell_exit_requested ||
                             shell_return_requested)
                                 return left;
-                        return evil_operate(connection->right);
+                        return selsh_operate(connection->right);
                 }
                 case CONN_SEMI: {
-                        int left = evil_operate(connection->left);
+                        int left = selsh_operate(connection->left);
                         if (shell_exit_requested || shell_return_requested ||
                             shell_break_requested || shell_continue_requested)
                                 return left;
-                        return evil_operate(connection->right);
+                        return selsh_operate(connection->right);
                 }
                 case CONN_AMP: {
                         bool jc   = job_control_on();
@@ -10644,7 +10644,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                                 bash_subshell_level++;
                                 if (jc) (void)setpgid(0, 0);
                                 traps_reset_in_child();
-                                int status = evil_operate(connection->left);
+                                int status = selsh_operate(connection->left);
                                 fflush(NULL);
                                 _exit(status);
                         }
@@ -10659,7 +10659,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                                 free(description.data);
                         }
                         if (connection->right == NULL) return 0;
-                        return evil_operate(connection->right);
+                        return selsh_operate(connection->right);
                 }
                 }
                 return 1;
@@ -10668,11 +10668,11 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                 struct if_cmd * if_cmd = command->body.if_cmd;
                 if (if_cmd == NULL) return 0;
                 errexit_suppressed++;
-                int condition = evil_operate(if_cmd->condition);
+                int condition = selsh_operate(if_cmd->condition);
                 errexit_suppressed--;
-                if (condition == 0) return evil_operate(if_cmd->then_branch);
+                if (condition == 0) return selsh_operate(if_cmd->then_branch);
                 if (if_cmd->else_branch != NULL)
-                        return evil_operate(if_cmd->else_branch);
+                        return selsh_operate(if_cmd->else_branch);
                 return 0;
         }
         case CMD_WHILE:
@@ -10692,7 +10692,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                 }
                 return 1;
         case CMD_GROUP:
-                return evil_operate(group_body(command));
+                return selsh_operate(group_body(command));
         case CMD_SUBSHELL: {
                 bool jc   = job_control_on();
                 fflush(NULL);
@@ -10710,7 +10710,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                         COMMAND_T * body = command->body.subshell == NULL
                                                ? NULL
                                                : command->body.subshell->body;
-                        status           = evil_operate(body);
+                        status           = selsh_operate(body);
                         fflush(NULL);
                         _exit(status);
                 }
@@ -10762,7 +10762,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
                                 if (!arith_words(loop->test, &value)) break;
                                 if (value == 0) break;
                         }
-                        status = evil_operate(loop->body);
+                        status = selsh_operate(loop->body);
                         if (shell_continue_requested) {
                                 if (--shell_continue_levels > 0) break;
                                 shell_continue_requested = false;
@@ -10791,7 +10791,7 @@ static int run_dispatch(COMMAND_T * command, bool * errexit_exempt) {
         return 1;
 }
 
-void evil_complete_command(const char * prefix,
+void selsh_complete_command(const char * prefix,
                            bool (*emit)(const char * name, void * arg),
                            void * arg) {
         size_t prefix_len = strlen(prefix);
@@ -10843,7 +10843,7 @@ void evil_complete_command(const char * prefix,
         free(path_copy);
 }
 
-int evil_operate(COMMAND_T * command) {
+int selsh_operate(COMMAND_T * command) {
         int status;
         bool errexit_exempt = false;
 
@@ -10946,27 +10946,27 @@ static char * arena_strdup(const char * text) {
         return copy;
 }
 
-void evil_shell_set_args(const char * arg0, int argc, char * const argv[]) {
-        shell_arg0             = arg0 == NULL ? "evil-shell" : arg0;
+void selsh_set_args(const char * arg0, int argc, char * const argv[]) {
+        shell_arg0             = arg0 == NULL ? "selsh" : arg0;
         shell_positional_count = 0;
         if (argc <= 0 || argv == NULL) return;
         for (int i = 0; i < argc && shell_positional_count < 255; i++)
                 shell_positional[shell_positional_count++] = argv[i];
 }
 
-bool evil_shell_exit_requested(void) {
+bool selsh_exit_requested(void) {
         return shell_exit_requested;
 }
 
-bool evil_option_ignoreeof(void) {
+bool selsh_option_ignoreeof(void) {
         return opt_ignoreeof;
 }
 
-bool evil_option_vi_mode(void) {
+bool selsh_option_vi_mode(void) {
         return opt_vi;
 }
 
-int evil_shell_shutdown(void) {
+int selsh_shutdown(void) {
         int status = shell_exit_requested ? shell_exit_status : last_status;
 
         if (shell_exit_trap != NULL) {
@@ -10978,7 +10978,7 @@ int evil_shell_shutdown(void) {
                 last_status          = status;
                 in_exit_trap         = true;
                 exit_trap_status     = status;
-                (void)evil_shell_run_string(trap);
+                (void)selsh_run_string(trap);
                 in_exit_trap = false;
                 if (shell_exit_requested)
                         status = shell_exit_status; /* the trap called exit */
@@ -11007,7 +11007,7 @@ int evil_shell_shutdown(void) {
         return status;
 }
 
-int evil_shell_run_string(const char * source) {
+int selsh_run_string(const char * source) {
         TOKEN_T * ctx;
         COMMAND_T * command;
         INPUT input;
@@ -11056,7 +11056,7 @@ int evil_shell_run_string(const char * source) {
                 }
                 if (!stop) {
                         if (command != NULL && !opt_noexec)
-                                status = evil_operate(command);
+                                status = selsh_operate(command);
                         if (input.cursor == before)
                                 stop = true; /* no progress: avoid spinning on
                                                 malformed input */

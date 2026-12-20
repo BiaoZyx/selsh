@@ -1,6 +1,6 @@
 /* vim: set ts=8 sw=8 nu rnu sts=8 et: */
-#ifndef SH_EVILGENERAL_H
-#define SH_EVILGENERAL_H
+#ifndef SH_SELSHGENERAL_H
+#define SH_SELSHGENERAL_H
 
 #include "detected.h"
 
@@ -74,4 +74,4 @@ STRNEQ(const char * nonnull a, const char * nonnull b, size_t n) {
                 if (s) free(s);                                                \
         } while (0)
 
-#endif /* SH_EVILGENERAL_H */
+#endif /* SH_SELSHGENERAL_H */

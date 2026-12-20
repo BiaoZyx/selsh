@@ -2,7 +2,7 @@
 #ifndef SH_PARSE_MAIN_H
 #define SH_PARSE_MAIN_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 #include "memm.h"
 #include "operation.h"
 
@@ -105,6 +105,6 @@ WORD_T * nullable parse_word(INPUT * nonnull in,
 bool parse_error_pending(void);
 void parse_error_clear(void);
 
-bool evil_shopt_get(const char *name); /* implemented by the executor */
+bool selsh_shopt_get(const char *name); /* implemented by the executor */
 
 #endif /* SH_PARSE_MAIN_H */

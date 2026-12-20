@@ -2,7 +2,7 @@
 #ifndef SH_SHELLVAR_H
 #define SH_SHELLVAR_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 /* Shell variable table: value (may be unset), export and readonly attributes.
  */

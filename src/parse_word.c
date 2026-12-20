@@ -1,6 +1,6 @@
 /* vim: set ft=c ts=8 sw=8 sts=8 et: */
 #include "parse_word.h"
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 #include <string.h>
 
 static bool word_error;
@@ -268,7 +268,7 @@ static WORD_T * nullable parse_word_mode(INPUT * nonnull in,
                                    in->cursor[1] == '(';
                 if (!in_quote) {
                         bool extglob_group =
-                            c == '(' && evil_shopt_get("extglob")
+                            c == '(' && selsh_shopt_get("extglob")
                             && in->cursor > in->source
                             && strchr("@?*+!", in->cursor[-1]) != NULL;
                         if (!process_sub && !extglob_group && mode == WORD_NORMAL
@@ -306,7 +306,7 @@ static WORD_T * nullable parse_word_mode(INPUT * nonnull in,
 
                 if (!in_quote && !heredoc && mode == WORD_NORMAL && c == '('
                     && in->cursor > in->source && strchr("@?*+!", in->cursor[-1]) != NULL
-                    && evil_shopt_get("extglob")) {
+                    && selsh_shopt_get("extglob")) {
                         const char *start = in->cursor;
                         int depth = 0;
                         while (in->cursor < in->end) {

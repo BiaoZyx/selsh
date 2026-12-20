@@ -1,7 +1,7 @@
-# Evil-Shell build.
+# Selsh build.
 #
 # Layout:
-#   src/     shell sources (src/Eviline has its own build)
+#   src/     shell sources (src/Selshline has its own build)
 #   libs/    support library sources
 #   include/ all project headers
 #   build/   objects, dependency files and the executable
@@ -15,7 +15,7 @@ LIB_DIR := libs
 INC_DIR := include
 BLD_DIR := build
 
-TARGET  := $(BLD_DIR)/evil-shell
+TARGET  := $(BLD_DIR)/selsh
 
 CPPFLAGS := -I$(INC_DIR)
 OPTFLAGS ?= -O3 -g

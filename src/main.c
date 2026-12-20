@@ -1,5 +1,5 @@
 /* vim: set ts=8 sw=8 nu rnu sts=8 et: */
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 #include "lineedit.h"
 #include "main.h"
@@ -15,8 +15,8 @@
 
 extern char ** environ;
 
-int evil_init_finished    = 0;
-struct user_str evil_user = {-1, -1, -1, -1, -1, -1, NULL, NULL, NULL};
+int selsh_init_finished    = 0;
+struct user_str selsh_user = {-1, -1, -1, -1, -1, -1, NULL, NULL, NULL};
 
 static char * read_all(FILE * file) {
         char * data = NULL;
@@ -57,7 +57,7 @@ static char * read_all(FILE * file) {
 }
 
 static int run_source(const char * source) {
-        int status = evil_shell_run_string(source);
+        int status = selsh_run_string(source);
 
         fflush(stdout);
         return status;
@@ -177,7 +177,7 @@ static bool needs_more_input(const char * text) {
 }
 
 static void update_window_size(void) {
-        if (!evil_shopt_get("checkwinsize") || !isatty(STDIN_FILENO))
+        if (!selsh_shopt_get("checkwinsize") || !isatty(STDIN_FILENO))
                 return;
         struct winsize size;
         if (ioctl(STDIN_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0) {
@@ -193,7 +193,7 @@ static bool run_prompt_command(const char * key, const char * value, void * arg)
         (void)key;
         (void)arg;
         if (value != NULL && value[0] != '\0')
-                (void)evil_shell_run_string(value);
+                (void)selsh_run_string(value);
         return true;
 }
 
@@ -204,12 +204,12 @@ static char * read_command_line(void) {
         } else {
                 const char * prompt_command = shellvar_get("PROMPT_COMMAND");
                 if (prompt_command != NULL && prompt_command[0] != '\0')
-                        (void)evil_shell_run_string(prompt_command);
+                        (void)selsh_run_string(prompt_command);
         }
         const char * ps1 = shellvar_get("PS1");
         if (ps1 == NULL) ps1 = geteuid() == 0 ? "# " : "$ ";
-        char * prompt = evil_expand_prompt(ps1);
-        char * line   = evil_readline(prompt);
+        char * prompt = selsh_expand_prompt(ps1);
+        char * line   = selsh_readline(prompt);
         free(prompt);
         char * buffer;
         size_t len, cap;
@@ -227,8 +227,8 @@ static char * read_command_line(void) {
 
         while (needs_more_input(buffer)) {
                 const char * ps2 = shellvar_get("PS2");
-                char * prompt2   = evil_expand_prompt(ps2 == NULL ? "> " : ps2);
-                line             = evil_readline(prompt2);
+                char * prompt2   = selsh_expand_prompt(ps2 == NULL ? "> " : ps2);
+                line             = selsh_readline(prompt2);
                 free(prompt2);
                 if (line == NULL) break;
                 size_t add = strlen(line);
@@ -253,14 +253,14 @@ static char * read_command_line(void) {
 static int run_interactive(void) {
         int status = 0;
 
-        evil_shell_init_interactive();
+        selsh_init_interactive();
         if (shellvar_get("ENV") != NULL && shellvar_get("ENV")[0] != '\0')
-                (void)evil_shell_run_string(". $ENV");
+                (void)selsh_run_string(". $ENV");
 
         for (;;) {
                 char * line = read_command_line();
                 if (line == NULL) {
-                        if (evil_option_ignoreeof()) {
+                        if (selsh_option_ignoreeof()) {
                                 fputs("Use \"exit\" to leave the shell.\n",
                                       stderr);
                                 continue;
@@ -269,14 +269,14 @@ static int run_interactive(void) {
                 }
                 const char * ps0 = shellvar_get("PS0");
                 if (ps0 != NULL && ps0[0] != '\0') {
-                        char * expanded = evil_expand_prompt(ps0);
+                        char * expanded = selsh_expand_prompt(ps0);
                         fputs(expanded, stdout);
                         fflush(stdout);
                         free(expanded);
                 }
                 status = run_source(line);
                 free(line);
-                if (evil_shell_exit_requested()) break;
+                if (selsh_exit_requested()) break;
         }
         return status;
 }
@@ -286,7 +286,7 @@ static int run_login_files(void) {
         const char * home;
 
         if (access("/etc/profile", R_OK) == 0)
-                status = evil_shell_run_string(". /etc/profile");
+                status = selsh_run_string(". /etc/profile");
         home = shellvar_get("HOME");
         if (home != NULL) {
                 size_t len  = strlen(home) + strlen("/.profile") + 1;
@@ -295,7 +295,7 @@ static int run_login_files(void) {
                         snprintf(path, len, "%s/.profile", home);
                         if (access(path, R_OK) == 0)
                                 status =
-                                    evil_shell_run_string(". $HOME/.profile");
+                                    selsh_run_string(". $HOME/.profile");
                         free(path);
                 }
         }
@@ -356,7 +356,7 @@ int main(int argc, char * nullable * nonnull argv) {
                         case 'c':
                                 if (!enable) break;
                                 if (index + 1 >= argc) {
-                                        fputs("evil-shell: -c requires a "
+                                        fputs("selsh: -c requires a "
                                               "command string\n",
                                               stderr);
                                         return 2;
@@ -384,15 +384,15 @@ int main(int argc, char * nullable * nonnull argv) {
                                 } else if (index + 1 < argc) {
                                         name = argv[++index];
                                 } else {
-                                        (void)evil_shell_run_string(
+                                        (void)selsh_run_string(
                                             enable ? "set -o" : "set +o");
                                         name = NULL;
                                 }
                                 if (name != NULL &&
-                                    !evil_shell_set_option_by_name(name,
+                                    !selsh_set_option_by_name(name,
                                                                    enable)) {
                                         fprintf(stderr,
-                                                "evil-shell: -o %s: invalid "
+                                                "selsh: -o %s: invalid "
                                                 "option name\n",
                                                 name);
                                         return 2;
@@ -401,11 +401,11 @@ int main(int argc, char * nullable * nonnull argv) {
                                 break;
                         }
                         default:
-                                if (!evil_shell_set_option_by_flag(*o,
+                                if (!selsh_set_option_by_flag(*o,
                                                                    enable)) {
                                         fprintf(
                                             stderr,
-                                            "evil-shell: -%c: invalid option\n",
+                                            "selsh: -%c: invalid option\n",
                                             *o);
                                         return 2;
                                 }
@@ -426,13 +426,13 @@ int main(int argc, char * nullable * nonnull argv) {
         if (!interactive && !have_command && !have_script &&
             isatty(STDIN_FILENO))
                 interactive = true;
-        evil_shell_set_interactive(interactive);
+        selsh_set_interactive(interactive);
 
         if (login) status = run_login_files();
 
         if (have_command) {
-                const char * name = remaining > 0 ? operands[0] : "evil-shell";
-                evil_shell_set_args(
+                const char * name = remaining > 0 ? operands[0] : "selsh";
+                selsh_set_args(
                     name, remaining - 1, remaining > 1 ? operands + 1 : NULL);
                 status = run_source(command_string);
         } else if (have_script) {
@@ -440,7 +440,7 @@ int main(int argc, char * nullable * nonnull argv) {
                 char * source;
                 if (file == NULL) {
                         fprintf(stderr,
-                                "evil-shell: %s: %s\n",
+                                "selsh: %s: %s\n",
                                 operands[0],
                                 strerror(errno));
                         shellvar_shutdown();
@@ -450,25 +450,25 @@ int main(int argc, char * nullable * nonnull argv) {
                 fclose(file);
                 if (source == NULL) {
                         fprintf(stderr,
-                                "evil-shell: cannot read %s\n",
+                                "selsh: cannot read %s\n",
                                 operands[0]);
                         shellvar_shutdown();
                         return 1;
                 }
-                evil_shell_set_args(operands[0],
+                selsh_set_args(operands[0],
                                     remaining - 1,
                                     remaining > 1 ? operands + 1 : NULL);
                 status = run_source(source);
                 free(source);
         } else {
-                evil_shell_set_args(argv[0], remaining, operands);
+                selsh_set_args(argv[0], remaining, operands);
                 if (interactive) {
                         status = run_interactive();
                 } else {
                         char * source = read_all(stdin);
                         if (source == NULL) {
                                 fputs(
-                                    "evil-shell: cannot read standard input\n",
+                                    "selsh: cannot read standard input\n",
                                     stderr);
                                 shellvar_shutdown();
                                 return 1;
@@ -478,7 +478,7 @@ int main(int argc, char * nullable * nonnull argv) {
                 }
         }
 
-        status = evil_shell_shutdown();
+        status = selsh_shutdown();
         shellvar_shutdown();
         return status;
 }

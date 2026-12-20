@@ -2,7 +2,7 @@
 #ifndef SH_SIGNALS_H
 #define SH_SIGNALS_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 nodiscard SUCCESS_T sh_signal_init(void);
 void sh_signal_shutdown(void);

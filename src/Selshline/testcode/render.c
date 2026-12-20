@@ -14,7 +14,7 @@
 #define MAX_CHARS 128
 
 static const char * lines[HEIGHT] = {
-    "┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arch]",
+    "┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arch]",
     "└─$>>_                                        ",
     "-- INSERT --                                  ",
 };

@@ -1,8 +1,8 @@
 // vim: set sw=8 ts=8 et:
-/* evil shell 内存管理 */
+/* selsh 内存管理 */
 
 #include "memm.h"
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 static void memory_abort(const char * nonnull name) {
         perror(name);

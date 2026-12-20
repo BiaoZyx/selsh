@@ -1,7 +1,7 @@
 /* vim: set ts=8 sw=8 nu rnu sts=8 et: */
 /* Minimal interactive line editor: history, completion, autosuggestion,
  * highlighting. */
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 #include "lineedit.h"
 #include "operate.h"
@@ -42,9 +42,9 @@ static char * history_file_path(void) {
 
         if (file != NULL && file[0] != '\0') return strdup(file);
         if (home == NULL) return NULL;
-        size_t len = strlen(home) + strlen("/.evil_history") + 1;
+        size_t len = strlen(home) + strlen("/.selsh_history") + 1;
         path       = malloc(len);
-        if (path != NULL) snprintf(path, len, "%s/.evil_history", home);
+        if (path != NULL) snprintf(path, len, "%s/.selsh_history", home);
         return path;
 }
 
@@ -106,26 +106,26 @@ static void history_add(const char * line) {
         }
 }
 
-size_t evil_history_count(void) {
+size_t selsh_history_count(void) {
         history_load();
         return history_count;
 }
 
-const char * nullable evil_history_at(size_t index) {
+const char * nullable selsh_history_at(size_t index) {
         history_load();
         return index < history_count ? history[index] : NULL;
 }
 
-void evil_history_push(const char * nonnull line) {
+void selsh_history_push(const char * nonnull line) {
         history_store(line);
 }
 
-void evil_history_clear(void) {
+void selsh_history_clear(void) {
         for (size_t i = 0; i < history_count; i++) free(history[i]);
         history_count = 0;
 }
 
-bool evil_history_delete(size_t index) {
+bool selsh_history_delete(size_t index) {
         if (index >= history_count) return false;
         free(history[index]);
         memmove(history + index,
@@ -135,7 +135,7 @@ bool evil_history_delete(size_t index) {
         return true;
 }
 
-void evil_history_write_file(const char * nonnull path) {
+void selsh_history_write_file(const char * nonnull path) {
         FILE * file = fopen(path, "w");
         if (file == NULL) return;
         for (size_t i = 0; i < history_count; i++)
@@ -143,7 +143,7 @@ void evil_history_write_file(const char * nonnull path) {
         fclose(file);
 }
 
-size_t evil_history_read_file(const char * nonnull path) {
+size_t selsh_history_read_file(const char * nonnull path) {
         FILE * file = fopen(path, "r");
         if (file == NULL) return 0;
         char * line  = NULL;
@@ -727,9 +727,9 @@ static void complete(EDIT * edit) {
                         complete_variable(prefix, &candidates);
         } else if (at_command_position(edit, start)) {
                 if (option_get(OPT_COMPLETE_COMMAND))
-                        evil_complete_command(
+                        selsh_complete_command(
                             prefix, candidate_emit, &candidates);
-        } else if (evil_complete_spec(edit->data, edit->pos, candidate_emit,
+        } else if (selsh_complete_spec(edit->data, edit->pos, candidate_emit,
                                       &candidates)) {
                 /* programmable completion handled it */
         } else if (option_get(OPT_COMPLETE_PATH)) {
@@ -1437,7 +1437,7 @@ static char * fallback_readline(const char * prompt) {
         return line;
 }
 
-static char * evil_readline_impl(const char * prompt, const char * initial) {
+static char * selsh_readline_impl(const char * prompt, const char * initial) {
         if (!isatty(STDIN_FILENO) || !option_get(OPT_LINEEDIT))
                 return fallback_readline(prompt);
 
@@ -1459,7 +1459,7 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
         for (;;) {
                 char * suggestion      = make_suggestion(&edit);
                 const char * mode_text = NULL;
-                if (evil_option_vi_mode() || option_get(OPT_VIM)) {
+                if (selsh_option_vi_mode() || option_get(OPT_VIM)) {
                         if (vi_state.visual)
                                 mode_text = "-- VISUAL --";
                         else if (vi_insert)
@@ -1487,7 +1487,7 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
                 if (ch == '\r' || ch == '\n') {
                         edit.pos = edit.len;
                         char * line = strdup(edit.data);
-                        if (evil_shell_is_interactive() && evil_shopt_get("histexpand")) {
+                        if (selsh_is_interactive() && selsh_shopt_get("histexpand")) {
                                 char * expanded = history_expand_text(line);
                                 if (expanded == NULL) {
                                         fflush(stdout);
@@ -1529,7 +1529,7 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
                         edit_delete_at(&edit);
                         continue;
                 }
-                if ((evil_option_vi_mode() || option_get(OPT_VIM)) &&
+                if ((selsh_option_vi_mode() || option_get(OPT_VIM)) &&
                     !vi_insert) {
                         if (option_get(OPT_VIM)) {
                                 vi_command_key(&edit,
@@ -1731,7 +1731,7 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
                 if (ch == 27) { /* escape sequence or vi mode switch */
                         int next = read_byte_timeout(50);
                         if (next == -1) {
-                                if (evil_option_vi_mode() ||
+                                if (selsh_option_vi_mode() ||
                                     option_get(OPT_VIM)) {
                                         vi_insert = false;
                                         if (edit.pos > 0) edit.pos--;
@@ -1782,10 +1782,10 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
                         continue;
                 }
                 if (ch < 32 || ch == 127) {
-                        const char * bound = evil_binding_lookup(ch);
+                        const char * bound = selsh_binding_lookup(ch);
                         if (bound != NULL) {
                                 raw_leave(&terminal);
-                                (void)evil_shell_run_string(bound);
+                                (void)selsh_run_string(bound);
                                 if (!raw_enter(&terminal)) {
                                         edit_free(&edit);
                                         return NULL;
@@ -1800,11 +1800,11 @@ static char * evil_readline_impl(const char * prompt, const char * initial) {
         }
 }
 
-char * nullable evil_readline(const char * nonnull prompt) {
-        return evil_readline_impl(prompt, NULL);
+char * nullable selsh_readline(const char * nonnull prompt) {
+        return selsh_readline_impl(prompt, NULL);
 }
 
-char * nullable evil_readline_initial(const char * nonnull prompt,
+char * nullable selsh_readline_initial(const char * nonnull prompt,
                                       const char * nonnull initial) {
-        return evil_readline_impl(prompt, initial);
+        return selsh_readline_impl(prompt, initial);
 }

@@ -1,9 +1,9 @@
 // vim: set sw=8 ts=8 et:
-/* evilshell 内存管理器 头文件 */
+/* selsh 内存管理器 头文件 */
 #ifndef SH_MEMM_H
 #define SH_MEMM_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 #include <stddef.h>
 
 #define STALLOC_BLOCK_SIZE (size_t)4096

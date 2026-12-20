@@ -2,7 +2,7 @@
 #ifndef SH_ALIAS_H
 #define SH_ALIAS_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 bool alias_set(const char * name, const char * value);
 const char * nullable alias_get(const char * name);

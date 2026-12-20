@@ -2,7 +2,7 @@
 #ifndef SH_MAIN_H
 #define SH_MAIN_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 struct user_str {
         uid_t uid, euid, saveuid;
@@ -12,9 +12,9 @@ struct user_str {
         char * nullable home;
 };
 
-extern char * nullable evil_cwd;
-extern int evil_gnu_error_format;
+extern char * nullable selsh_cwd;
+extern int selsh_gnu_error_format;
 extern char * nullable * nullable environ;
-extern struct user_str evil_user;
+extern struct user_str selsh_user;
 
 #endif /* SH_MAIN_H */

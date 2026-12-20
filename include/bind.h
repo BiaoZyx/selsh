@@ -1,8 +1,8 @@
 // bind.h
-#ifndef SH_EVILINE_BIND_H
-#define SH_EVILINE_BIND_H
+#ifndef SH_SELSHLINE_BIND_H
+#define SH_SELSHLINE_BIND_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 #include <stdint.h>
 
@@ -31,4 +31,4 @@ extern int8_t further_match(BIND_NODE_T * nonnull root,
 
 extern int rm_bind(BIND_NODE_T * nonnull root, char * nonnull seq);
 
-#endif /* SH_EVILINE_BIND_H */
+#endif /* SH_SELSHLINE_BIND_H */

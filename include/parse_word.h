@@ -2,7 +2,7 @@
 #ifndef SH_PARSE_WORD_H
 #define SH_PARSE_WORD_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 #include "parse_main.h"
 
 WORD_T * nullable parse_word(INPUT * nonnull in,

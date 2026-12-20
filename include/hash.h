@@ -1,9 +1,9 @@
 // vim: set sw=8 ts=8 et:
-/* hash.h — evilshell hash API */
+/* hash.h — selsh hash API */
 #ifndef SH_HASH_H
 #define SH_HASH_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 #define HASH_DEFAULT_BUCKETS ((size_t)1 << 6) // 1<<6==64
 

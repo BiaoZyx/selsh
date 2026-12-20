@@ -1,4 +1,4 @@
-# Evil-Shell TODO
+# Selsh TODO
 
 > 愿景：一个兼容 POSIX sh、逐步对齐 bash，并带有现代交互体验（补全、autosuggestions、高亮、行编辑）的 shell。
 > 原则：每对齐一个功能，就同时对齐它对应的选项与测试。
@@ -54,14 +54,14 @@
 - [ ] P2-3 高亮主题与颜色配置
 - [ ] P2-4 历史：Ctrl-R 反向搜索、多会话共享
 - [ ] P2-5 自定义键绑定、提示符颜色/退出码/git 状态
-- [ ] P2-6 `setopt` 值型选项、近似建议、`.evilrc` 持久化
+- [ ] P2-6 `setopt` 值型选项、近似建议、`.selshrc` 持久化
 - [ ] P2-7 vim 模式完整键位与 text objects
-- [ ] P2-8 `src/Eviline` 接口抽取并并入 REPL
+- [ ] P2-8 `src/Selshline` 接口抽取并并入 REPL
 
 ## 0. 当前状态
 
-- [x] `make` 生成 `build/evil-shell`
-- [x] 目录：`include/`、`libs/`、`scripts/`、`utils/`、`src/`、`src/Eviline/`
+- [x] `make` 生成 `build/selsh`
+- [x] 目录：`include/`、`libs/`、`scripts/`、`utils/`、`src/`、`src/Selshline/`
 - [x] 基础执行器：外部命令、管道、重定向、逻辑连接、循环、条件、case、函数
 - [x] heredoc、globbing、字段分割、常用参数展开、反引号命令替换
 - [x] 常用内建：`read printf . exec wait command type umask kill set eval trap`
@@ -88,13 +88,13 @@ src/signals.c    信号基础
 src/operation.c  AST 类型定义（operation.h）
 include/*.h      全部头文件
 libs/memm.c      内存分配器（arena + xmalloc）
-src/Eviline/     行编辑/终端实验代码（待并入 REPL）
+src/Selshline/     行编辑/终端实验代码（待并入 REPL）
 ```
 
 - [ ] 明确各层错误处理约定（返回码、`VAR_ERR`、`shell_error`）
 - [ ] 统一内存所有权：arena 生命周期、`argv` 释放、环境变量快照
 - [ ] 为 parser / executor / expansion 增加可测试的内部接口
-- [ ] 将 `src/Eviline` 的可复用部分抽成 `include` 接口并接入 REPL
+- [ ] 将 `src/Selshline` 的可复用部分抽成 `include` 接口并接入 REPL
 
 ## 2. 阶段一：完全对齐 POSIX sh
 
@@ -261,11 +261,11 @@ src/Eviline/     行编辑/终端实验代码（待并入 REPL）
 
 ## 4. 阶段三：现代化交互功能
 
-> 行编辑目前在 `src/lineedit.c` 实现；`src/Eviline` 仍是独立实验代码。所有交互功能由 `setopt` 控制。
+> 行编辑目前在 `src/lineedit.c` 实现；`src/Selshline` 仍是独立实验代码。所有交互功能由 `setopt` 控制。
 
 ### 4.1 行编辑
 
-- [x] REPL 行编辑（`src/lineedit.c`，尚未并入 Eviline）
+- [x] REPL 行编辑（`src/lineedit.c`，尚未并入 Selshline）
 - [x] 光标移动、删除、历史浏览、多行编辑
 - [x] Emacs 默认键位、基础 vi 命令模式、`setopt vim` 扩展模式
 - [x] 自定义键绑定（`bind -x` 控制键）
@@ -322,7 +322,7 @@ src/Eviline/     行编辑/终端实验代码（待并入 REPL）
 - [ ] 值型选项：`setopt NAME=value`
 - [x] 未知选项报错
 - [ ] 近似建议
-- [ ] 配置文件持久化（`.evilrc` / `setopt` 输出可重放）
+- [ ] 配置文件持久化（`.selshrc` / `setopt` 输出可重放）
 
 选项清单：
 
@@ -381,12 +381,12 @@ src/Eviline/     行编辑/终端实验代码（待并入 REPL）
 ### 6.5 性能基线（`test.sh`，100 万次循环）
 
 - dash：约 1.6s
-- evil-shell：约 4.3s
+- selsh：约 4.3s
 - bash：约 5.9s
 - yash：约 6.5s
 - osh：约 11.5s
 - ysh：约 0.07s（执行模型与重定向条件不同，仅作上限参考）
-- 内存峰值：evil-shell 约 84MB（dash 约 25MB，bash 约 94MB）
+- 内存峰值：selsh 约 84MB（dash 约 25MB，bash 约 94MB）
 - [ ] 短期目标：追平 dash（< 1.8s）
 - [ ] 长期目标：逼近 ysh 的数量级
 
@@ -409,7 +409,7 @@ src/Eviline/     行编辑/终端实验代码（待并入 REPL）
 - `set -e` 已覆盖常见上下文，但尚未经过形式化规范逐条验证
 - `printf` / `test` / `kill -l` 仍有未覆盖的格式和操作符
 - `set -o vi` / `setopt vim` 尚未覆盖完整键位与 text objects
-- `src/Eviline` 是独立子构建，尚未并入主 shell
+- `src/Selshline` 是独立子构建，尚未并入主 shell
 - 关联数组与数组切片仍有未覆盖语义
 - `extglob`、`globstar`、`nocaseglob`、`lastpipe` 未实现
 - `$RANDOM`、`$SECONDS`、`$LINENO`、`$PIPESTATUS` 等特殊变量未实现

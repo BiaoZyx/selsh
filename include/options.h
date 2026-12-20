@@ -2,7 +2,7 @@
 #ifndef SH_OPTIONS_H
 #define SH_OPTIONS_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
 typedef enum option_id {
         OPT_LINEEDIT,

@@ -333,58 +333,58 @@
 └─$>>_                            ############
 -- INSERT --                     #############
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil##########
+┌─[-bash-245720 21:43:04 hllrgb@Selsh##########
 └─$>>_                             ###########
 -- INSERT --                      ############
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil #########
+┌─[-bash-245720 21:43:04 hllrgb@Selsh #########
 └─$>>_                              ##########
 -- INSERT --                       ###########
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~########
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~########
 └─$>>_                               #########
 -- INSERT --                        ##########
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]#######
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]#######
 └─$>>_                                ########
 -- INSERT --                         #########
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-######
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-######
 └─$>>_                                 #######
 -- INSERT --                          ########
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[#####
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[#####
 └─$>>_                                  ######
 -- INSERT --                           #######
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[a####
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[a####
 └─$>>_                                   #####
 -- INSERT --                            ######
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[ar###
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[ar###
 └─$>>_                                    ####
 -- INSERT --                             #####
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arc##
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arc##
 └─$>>_                                     ###
 -- INSERT --                              ####
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arch#
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arch#
 └─$>>_                                      ##
 -- INSERT --                               ###
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arch]
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arch]
 └─$>>_                                       #
 -- INSERT --                                ##
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arch]
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arch]
 └─$>>_                                        
 -- INSERT --                                 #
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arch]
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arch]
 └─$>>_                                        
 -- INSERT --                                  
 ---
-┌─[-bash-245720 21:43:04 hllrgb@Evil ~]-[arch]
+┌─[-bash-245720 21:43:04 hllrgb@Selsh ~]-[arch]
 └─$>>_                                        
 -- INSERT --                                  

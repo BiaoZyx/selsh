@@ -2,7 +2,7 @@
 #ifndef SH_OPERATION_H
 #define SH_OPERATION_H
 
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 #include "memm.h" /* STAREA_T */
 
 /* ── 前向声明 ── */

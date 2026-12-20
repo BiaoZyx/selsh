@@ -1,8 +1,9 @@
 /* vim: set ts=8 sw=8 sts=8 et: */
-#include "evilgeneral.h"
+#include "selshgeneral.h"
 
-#include "testcode_bind.h"
+#include "bind.h"
 #include "memm.h"
+#include <bits/termios_inlines.h>
 #include <locale.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -220,9 +221,7 @@ int main(int argc, char * argv[]) {
         tcgetattr(STDIN_FILENO, &orig_termios);
         struct termios raw = orig_termios;
         /* 关闭规范模式和回显，并关闭 CR/LF 自动转换，以便在程序中区分 '\r' 和 '\n' */
-        raw.c_lflag &= ~(ICANON | ECHO);
-        raw.c_iflag &= ~(ICRNL | INLCR);
-        raw.c_oflag &= ~(OPOST | ONLCR);
+        cfmakeraw(&orig_termios);
         tcsetattr(STDIN_FILENO, TCSANOW, &raw);
         setvbuf(stdout, NULL, _IONBF, 0);
 
