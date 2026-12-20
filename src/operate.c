@@ -983,6 +983,19 @@ static bool arith_name(ARITH * arith, const char ** start, size_t * len) {
         return true;
 }
 
+static int arith_digit_value(char c, int base) {
+        int value;
+        if (c >= '0' && c <= '9') value = c - '0';
+        else if (base <= 36 && c >= 'a' && c <= 'z') value = 10 + (c - 'a');
+        else if (base <= 36 && c >= 'A' && c <= 'Z') value = 10 + (c - 'A');
+        else if (c >= 'a' && c <= 'z') value = 10 + (c - 'a');
+        else if (c >= 'A' && c <= 'Z') value = 36 + (c - 'A');
+        else if (c == '@') value = 62;
+        else if (c == '_') value = 63;
+        else return -1;
+        return value < base ? value : -1;
+}
+
 static long long arith_assignment(ARITH * arith);
 
 static long long arith_primary(ARITH * arith) {
@@ -1018,9 +1031,40 @@ static long long arith_primary(ARITH * arith) {
                 return 0;
         }
         if (*arith->cursor >= '0' && *arith->cursor <= '9') {
+                const char * start = arith->cursor;
+                const char * q     = start;
+                while (isalnum((unsigned char)*q)) q++;
+                if (*q == '#') {
+                        bool digits_only = true;
+                        for (const char * d = start; d < q; d++) {
+                                if (*d < '0' || *d > '9') digits_only = false;
+                        }
+                        long long base = strtoll(start, NULL, 10);
+                        if (!digits_only || base < 2 || base > 64) {
+                                arith->error = true;
+                                return 0;
+                        }
+                        q++;
+                        unsigned long long value = 0;
+                        int digits               = 0;
+                        while (*q != '\0') {
+                                int digit = arith_digit_value(*q, (int)base);
+                                if (digit < 0) break;
+                                value = value * (unsigned long long)base
+                                      + (unsigned long long)digit;
+                                q++;
+                                digits++;
+                        }
+                        if (digits == 0) {
+                                arith->error = true;
+                                return 0;
+                        }
+                        arith->cursor = q;
+                        return (long long)value;
+                }
                 char * end      = NULL;
-                long long value = strtoll(arith->cursor, &end, 0);
-                if (end == arith->cursor) {
+                long long value = strtoll(start, &end, 0);
+                if (end == start) {
                         arith->error = true;
                         return 0;
                 }
@@ -1075,20 +1119,45 @@ static long long arith_unary(ARITH * arith) {
         return arith_primary(arith);
 }
 
-static long long arith_multiplicative(ARITH * arith) {
+static long long arith_ipow(long long base, long long exponent) {
+        unsigned long long result = 1;
+        unsigned long long factor = (unsigned long long)base;
+        unsigned long long power  = (unsigned long long)exponent;
+        while (power != 0) {
+                if (power & 1) result *= factor;
+                factor *= factor;
+                power >>= 1;
+        }
+        return (long long)result;
+}
+
+static long long arith_power(ARITH * arith) {
         long long left = arith_unary(arith);
+        if (arith_match(arith, "**")) {
+                long long right = arith_power(arith);
+                if (right < 0) {
+                        arith->error = true;
+                        return 0;
+                }
+                return arith_ipow(left, right);
+        }
+        return left;
+}
+
+static long long arith_multiplicative(ARITH * arith) {
+        long long left = arith_power(arith);
         for (;;) {
                 if (arith_match(arith, "*")) {
-                        left *= arith_unary(arith);
+                        left *= arith_power(arith);
                 } else if (arith_match(arith, "/")) {
-                        long long right = arith_unary(arith);
+                        long long right = arith_power(arith);
                         if (right == 0) {
                                 if (arith->noeval == 0) arith->error = true;
                                 return 0;
                         }
                         left /= right;
                 } else if (arith_match(arith, "%")) {
-                        long long right = arith_unary(arith);
+                        long long right = arith_power(arith);
                         if (right == 0) {
                                 if (arith->noeval == 0) arith->error = true;
                                 return 0;
