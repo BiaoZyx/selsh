@@ -310,6 +310,8 @@ static bool shop_expand_aliases = true, shop_histappend, shop_checkwinsize;
 static bool shop_interactive_comments = true, shop_progcomp = true;
 static bool shop_sourcepath = true, shop_histexpand = true, shop_cmdhist = true;
 static bool shop_promptvars = true, shop_promptescape = true;
+static bool shop_histverify;
+static bool shop_globskipdots;
 static bool shop_autocd, shop_cdspell;
 static bool expansion_failed;
 
@@ -336,6 +338,9 @@ static SHOPT_ENTRY_T shopt_entries[] = {
     {"cmdhist",              &shop_cmdhist             },
     {"promptvars",           &shop_promptvars          },
     {"promptescape",         &shop_promptescape        },
+    {"xpg_echo",             &opt_xpg_echo            },
+    {"histverify",           &shop_histverify         },
+    {"globskipdots",         &shop_globskipdots       },
     {"autocd",               &shop_autocd              },
     {"cdspell",              &shop_cdspell             },
 };
@@ -4915,6 +4920,10 @@ static void append_escaped(BUF * out, const char * text, bool * stop) {
                         buf_putc(out, '\a');
                         text++;
                         break;
+                case 'e':
+                        buf_putc(out, 27);
+                        text++;
+                        break;
                 case 'b':
                         buf_putc(out, '\b');
                         text++;
@@ -5083,6 +5092,10 @@ static int builtin_printf(size_t argc, char ** argv) {
                                         break;
                                 case 'a':
                                         ch = '\a';
+                                        p++;
+                                        break;
+                                case 'e':
+                                        ch = 27;
                                         p++;
                                         break;
                                 case 'b':
